@@ -53,10 +53,10 @@ export function makeBoards({ db, q, limit, now }) {
     const winner = y && scores(board, yesterday, y.kind)[0];
     const monday = shift(day, -((new Date(day).getUTCDay() + 6) % 7));
     return {
-      host, code: board.code, name: board.name, today: c, scores: scores(board, day, c.kind),
+      host, code: board.code, name: board.name, kit: board.kit, monday, today: c, scores: scores(board, day, c.kind),
       yesterday: winner ? { ...y, name: winner.name, value: winner.value } : null,
-      week: q(`SELECT m.id, m.name, COUNT(*) days FROM scores s JOIN members m ON m.id = s.member_id
-        WHERE s.board_id = ? AND s.day BETWEEN ? AND ? GROUP BY m.id ORDER BY days DESC, m.name`).all(board.id, monday, day),
+      week: q(`SELECT m.id, m.name, COUNT(*) days, GROUP_CONCAT(s.day) dates FROM scores s JOIN members m ON m.id = s.member_id
+        WHERE s.board_id = ? AND s.day BETWEEN ? AND ? GROUP BY m.id ORDER BY days DESC, m.name`).all(board.id, monday, day).map((w) => ({ ...w, dates: w.dates.split(',') })),
       ...(host && {
         tomorrow: challenge(board, shift(day, 1)),
         members: q('SELECT id, name, key_hash IS NOT NULL phone FROM members WHERE board_id = ? ORDER BY name').all(board.id),

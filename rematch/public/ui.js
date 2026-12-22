@@ -1,4 +1,5 @@
 import { qrcode } from './qrcode.js';
+import { ICONS } from './icons.js';
 
 export const app = document.getElementById('app');
 export const store = {
@@ -40,9 +41,11 @@ let toastTimer;
 export function toast(message) {
   const t = document.getElementById('toast');
   t.textContent = message;
-  t.hidden = false;
+  // Reopening puts it above any open sheet.
+  if (t.matches(':popover-open')) t.hidePopover();
+  t.showPopover();
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+  toastTimer = setTimeout(() => t.hidePopover(), 4000);
 }
 export const busy = (fn) => async (e) => {
   e.preventDefault();
@@ -65,7 +68,24 @@ export function field(label, control, hint) {
   return h('label', { className: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
 }
 
-export const ask = (question, fn) => busy(async () => { if (confirm(question)) await fn(); });
+export function icon(name) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  return t.content.firstChild;
+}
+
+// ---------- Sheets: panels that slide up over the page ----------
+export function sheet(title, ...kids) {
+  const d = h('dialog', { className: 'sheet', 'aria-label': title, onclick: (e) => { if (e.target === d) d.close(); }, onclose: () => d.remove() },
+    h('div', { className: 'stack' }, h('header', {}, h('h2', {}, title), h('button', { className: 'round', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))), ...kids));
+  document.body.append(d);
+  d.showModal();
+}
+export const closeSheets = () => { for (const d of document.querySelectorAll('dialog')) d.close(); };
+export const ask = (question, fn, label, danger = true) => () => sheet(question,
+  h('button', { className: danger ? 'danger' : 'primary', onclick: busy(async () => { await fn(); closeSheets(); }) }, label),
+  h('button', { onclick: closeSheets }, 'Cancel'));
+
 export async function copy(value, message) {
   try { await navigator.clipboard.writeText(value); toast(message); } catch { prompt('Copy this link:', value); }
 }
@@ -79,9 +99,39 @@ export function qr(url, label) {
   code.make();
   return h('img', { className: 'qr', src: code.createDataURL(8, 16), alt: label });
 }
-export const homeLink = () => h('a', { className: 'mark', href: '/', onclick: (e) => { e.preventDefault(); go('/'); } }, 'Rematch');
-export const tabs = (current) => h('nav', { className: 'tabs' }, [['/', 'Race together'], ['/challenge', 'Daily challenge']].map(([path, label]) =>
-  h('a', { href: path, 'aria-current': path === current && 'page', onclick: (e) => { e.preventDefault(); go(path); } }, label)));
+// ---------- Building blocks ----------
+export const photo = (name) => h('img', { className: 'photo', src: `/img/${name}.webp`, alt: '' });
+export function hero(image, { top, title, sub, back = '/' }, ...kids) {
+  return h('header', { className: 'hero' }, photo(image),
+    h('div', { className: 'herotop' }, back && h('a', { className: 'round', href: back, 'aria-label': 'Back', onclick: link(back) }, icon('arrow-left')), top && h('p', {}, top)),
+    h('h1', {}, title), sub && h('p', { className: 'sub' }, sub), ...kids);
+}
+export const link = (path) => (e) => { e.preventDefault(); go(path); };
+export function avatar(name) {
+  const letters = name.split(' ').filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
+  const tone = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 6, 0);
+  return h('i', { className: `avatar tone${tone}`, 'aria-hidden': 'true' }, letters);
+}
+export const stats = (list) => h('dl', { className: 'stats' }, list.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))));
+export const action = (name, label, onclick, note) => h('button', { className: 'action', onclick }, icon(name), h('span', {}, label, note && h('small', {}, note)), icon('chevron-right'));
+export const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+
+export const recent = () => store.get('recent') || [];
+export const forget = (path) => store.set('recent', recent().filter((r) => r.path !== path));
+export const remember = (path, data) => store.set('recent', [{ path, data }, ...recent().filter((r) => r.path !== path)].slice(0, 12));
+export function tabs(current) {
+  const board = recent().find((r) => r.path.startsWith('/b/'))?.path || '/challenge';
+  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['race', '/new', 'timer', 'Race'], ['challenge', board, 'trophy', 'Challenge']].map(([id, path, i, label]) =>
+    h('a', { href: path, 'aria-current': id === current && 'page', onclick: link(path) }, icon(i), label)));
+}
+
+// "Run 1 km" and "100 wall balls" both become an amount and a name.
+export function part(text) {
+  let m = text.match(/^(\d[\d,]*)\s+(\D.*)$/);
+  if (m) return [m[1], m[2][0].toUpperCase() + m[2].slice(1)];
+  m = text.match(/^(.+?)\s+(\d[\d,.]*\s?(?:km|m|mi|miles?|cal|reps|min|sec))$/i);
+  return m ? [m[2], m[1]] : ['', text];
+}
 
 // A private link (#host=...) hands control to this browser, then disappears from the address bar.
 export function claimHost(key) {
@@ -94,7 +144,7 @@ export function claimHost(key) {
 // Redraw the page without losing what someone is typing or which section is open.
 export function swap(kids, keep = true) {
   const old = keep ? [...app.querySelectorAll('[data-keep]')].map((i) => [i.dataset.keep, i, i === document.activeElement]) : [];
-  app.replaceChildren(...kids.filter(Boolean));
+  app.replaceChildren(...kids.flat().filter(Boolean));
   for (const [k, was, focus] of old) {
     const i = app.querySelector(`[data-keep="${k}"]`);
     if (!i) continue;

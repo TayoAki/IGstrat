@@ -224,9 +224,9 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     };
   }
 
-  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'style.css', 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish'].map((n) => `img/${n}.webp`), 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
@@ -248,7 +248,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   async function handle(req, res) {
     const send = (status, content, type) => {
       res.writeHead(status, {
-        'content-type': type, 'cache-control': type === 'font/woff2' ? 'public, max-age=604800' : 'no-store',
+        'content-type': type, 'cache-control': /^(font|image\/webp)/.test(type) ? 'public, max-age=604800' : 'no-store',
         'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
         'content-security-policy': "default-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'",
       });
@@ -292,7 +292,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       const board = bp && q('SELECT name FROM boards WHERE code = ?').get(bp[1]);
       if (board) return send(200, page(board.name, 'See today’s challenge and post your score.'), TYPE['.html']);
       if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app, no accounts.'), TYPE['.html']);
-      const known = path === '/' || path === '/stats';
+      const known = ['/', '/new', '/stats'].includes(path);
       return send(known ? 200 : 404, page('Rematch', 'Turn your friends into a race. No app, no accounts.'), TYPE['.html']);
     } catch (e) {
       if (!(e instanceof Problem)) console.error(e);

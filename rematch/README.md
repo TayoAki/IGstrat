@@ -45,3 +45,5 @@ A person is counted by browser, so someone who switches phones or clears their d
 - The name "Rematch" is a placeholder. Its availability has not been checked.
 
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
+
+Icons are from [Lucide](https://lucide.dev), ISC licence. The photos in `public/img` are AI-generated; the people in them are not real.
