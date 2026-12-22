@@ -1,26 +1,13 @@
 // Group streaks: the same short daily list for everyone, a streak each, and reminders that know when to stop.
-import { DAY, Problem, code, hash, same, text, token } from './lib.js';
+import { DAY, Problem, code, hash, isDay, local, same, text, token, zone } from './lib.js';
 import { checkSubscription } from './push.js';
 import * as words from './words.js';
 
 const MAX_PEOPLE = 20, NOON = 720, LAST_CALL = 21 * 60 + 30, MORNING = 8 * 60 + 30, WINDOW = 120;
 const shift = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
 const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
-const isDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && shift(d, 0) === d;
 const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 const nice = (t) => `${(Number(t.slice(0, 2)) + 11) % 12 + 1}:${t.slice(3)} ${t < '12' ? 'AM' : 'PM'}`;
-
-const clocks = new Map();
-function local(tz, ms) {
-  if (!clocks.has(tz)) clocks.set(tz, new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
-  const p = Object.fromEntries(clocks.get(tz).formatToParts(ms).map((x) => [x.type, x.value]));
-  return { today: `${p.year}-${p.month}-${p.day}`, mins: Number(p.hour) * 60 + Number(p.minute) };
-}
-const zone = (tz) => {
-  const v = text(tz, 60, 'a time zone');
-  try { local(v, 0); } catch { throw new Problem(400, 'That time zone is not valid.'); }
-  return v;
-};
 
 // Works out where someone stands from their finished days. Nothing here is stored, so it can't drift.
 export function standing({ days, rule }, start, done, today, mins) {

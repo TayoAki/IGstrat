@@ -1,48 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
-import { createApp } from '../server.js';
+import { createPublicKey, verify } from 'node:crypto';
+import { setup } from './helpers.js';
 import { encrypt } from '../push.js';
 import { standing } from '../streaks.js';
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, raw = (s) => Buffer.from(s, 'base64url');
 
-// A phone: it has its own keys, and can open what the server sends.
-function phone(name) {
-  const e = createECDH('prime256v1'), auth = randomBytes(16);
-  e.generateKeys();
-  const open = (b) => {
-    const salt = b.subarray(0, 16), theirs = b.subarray(21, 86), kdf = (k, s, i, n) => Buffer.from(hkdfSync('sha256', k, s, i, n));
-    const ikm = kdf(e.computeSecret(theirs), auth, Buffer.concat([Buffer.from('WebPush: info\0'), e.getPublicKey(), theirs]), 32);
-    const d = createDecipheriv('aes-128-gcm', kdf(ikm, salt, 'Content-Encoding: aes128gcm\0', 16), kdf(ikm, salt, 'Content-Encoding: nonce\0', 12));
-    d.setAuthTag(b.subarray(-16));
-    return JSON.parse(Buffer.concat([d.update(b.subarray(86, -16)), d.final()]).toString().slice(0, -1));
-  };
-  return { open, sub: { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') } } };
-}
-
-async function setup(t, start = Date.UTC(2027, 0, 9, 9)) {
-  const time = { now: start }, inbox = [], phones = {}, gone = new Set();
-  const server = createApp({
-    now: () => time.now, adminKey: 'k', contact: 'https://example.com',
-    fetch: async (url, o) => {
-      const name = url.split('/').at(-1);
-      if (gone.has(name)) return new Response(null, { status: 410 });
-      inbox.push({ to: name, headers: o.headers, ...phones[name].open(o.body) });
-      return new Response(null, { status: 201 });
-    },
-  });
-  await new Promise((r) => server.listen(0, r));
-  t.after(() => { server.close(); server.closeAllConnections(); });
-  const call = async (path, body, headers = {}) => {
-    const res = await fetch(`http://localhost:${server.address().port}/api${path}`, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers });
-    await server.settled();
-    return { status: res.status, ...(await res.json()) };
-  };
-  const at = async (ms) => { time.now = ms; server.sweep(); await server.settled(); return inbox.splice(0); };
-  const add = (name) => { phones[name] = phone(name); return phones[name].sub; };
-  return { time, call, inbox, at, add, gone, server };
-}
 const base = { name: 'Crew', hostName: 'Ana', days: 5, start: '2027-01-09', tasks: ['Move', ' Read ', ''], rule: 'restart', tz: 'UTC' };
 const D = (d, h = 0, m = 0) => Date.UTC(2027, 0, d, h, m);
 

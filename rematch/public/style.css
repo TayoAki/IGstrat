@@ -62,7 +62,7 @@ p.herotop { font-weight: 700; }
 .rows span { flex: 1; min-width: 0; font-weight: 600; }
 .rows span small { display: block; font-weight: 400; }
 .rows time { font: 600 22px/1.05 var(--display); font-variant-numeric: tabular-nums; text-align: right; max-width: 46%; }
-.rows .me { background: #3a3312; box-shadow: inset 4px 0 var(--bib); }
+.rows .me { background: color-mix(in srgb, var(--bib) 20%, var(--ground)); box-shadow: inset 4px 0 var(--bib); }
 .rank { width: 24px; text-align: center; font: 700 23px/1 var(--display); color: var(--soft); }
 .r1 { color: var(--bib); } .r2 { color: #d9dfe2; } .r3 { color: #e0a06a; }
 .avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font: 600 17px/1 var(--display); font-style: normal; color: #fff; }
@@ -261,6 +261,55 @@ h3:not(:first-of-type) { margin-top: 8px; }
 .gold .sub { color: var(--onbib); font-weight: 600; }
 .gold .coachpic { max-height: 34dvh; }
 .huge { font: 700 clamp(130px, 40vw, 190px)/.8 var(--display); font-variant-numeric: tabular-nums; }
+
+/* Invites and clubs. Each one can wear its own color. */
+[data-tone=bib] { --bib: #ffd21f; } [data-tone=coral] { --bib: #ff9478; } [data-tone=mint] { --bib: #62e2b4; } [data-tone=sky] { --bib: #82caff; } [data-tone=pink] { --bib: #ffa3d1; }
+.facts { display: grid; gap: 9px; font-weight: 600; font-size: 17px; }
+.facts > * { display: flex; gap: 11px; align-items: center; color: inherit; }
+.facts a { min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.facts .icon { color: var(--bib); flex: none; }
+.rsvp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.rsvp button { flex-direction: column; gap: 5px; min-height: 96px; padding: 10px 4px; font-size: 20px; background: var(--card); border: 2px solid var(--line); border-radius: 20px; }
+.rsvp i { font: normal 34px/1.1 system-ui; }
+.rsvp [aria-pressed=true] { background: var(--bib); color: var(--onbib); border-color: var(--bib); }
+.faces { display: flex; align-items: center; background: none; padding: 0; justify-content: flex-start; width: 100%; font: inherit; }
+.faces .avatar { margin-right: -9px; box-shadow: 0 0 0 3px var(--ground); width: 44px; height: 44px; }
+.faces b { margin-left: 18px; font-weight: 600; }
+.feed { list-style: none; padding: 0; display: grid; gap: 14px; }
+.feed li { display: flex; gap: 11px; align-items: flex-start; }
+.feed li > div { flex: 1; min-width: 0; background: var(--card); border-radius: 4px 16px 16px; padding: 10px 14px; overflow-wrap: anywhere; }
+.feed small { display: block; }
+.feed .loud > div { background: var(--bib); color: var(--onbib); font-weight: 600; border-radius: 16px; }
+.feed .loud small { color: inherit; font-weight: 400; }
+.feed .round { background: none; color: var(--soft); }
+.say { display: flex; gap: 8px; } .say input { flex: 1; min-width: 0; } .say button { flex: none; width: auto; }
+.looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; border: 0; padding: 0; margin: 0; }
+.looks legend, .dotset legend { font-weight: 600; margin-bottom: 7px; }
+.looks label { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; isolation: isolate; }
+.looks img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
+.looks input, .dotset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.looks label:has(:checked), .dotset label:has(:checked) { outline: 3px solid var(--ink); outline-offset: 2px; }
+.looks label:has(:focus-visible), .dotset label:has(:focus-visible) { outline: 3px solid #7db7ff; outline-offset: 2px; }
+.dotset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 14px; }
+.dotset legend { float: left; width: 100%; }
+.dotset label { position: relative; width: 44px; height: 44px; border-radius: 50%; background: var(--bib); }
+.teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
+.team { border-radius: 16px; padding: 14px 8px; display: grid; justify-items: center; gap: 2px; font-weight: 700; color: #10130f; }
+.team b { font: 700 54px/.95 var(--display); }
+.team.lead { outline: 3px solid var(--ink); outline-offset: 2px; }
+.t0 { background: #ff7b6b; } .t1 { background: #6db6ff; } .t2 { background: #5fd68b; } .t3 { background: #ffd84a; } .t4 { background: #c39bff; } .t5 { background: #ffab52; }
+.swatch { flex: none; width: 16px; height: 16px; border-radius: 5px; }
+.order { display: grid; gap: 10px; } .order button { justify-content: space-between; color: #10130f; font-size: 24px; min-height: 60px; }
+.order [aria-pressed=true] { opacity: .55; }
+.emblem { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--bib); color: var(--onbib); font: 700 20px/1 var(--display); }
+.emblem.off { background: var(--raised); color: #98a29c; }
+.badges { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+.gold .emblem { width: 120px; height: 120px; justify-self: center; background: #14160f; color: var(--bib); font-size: 60px; } .gold .emblem .icon { width: 62px; height: 62px; }
+.dotset .emblem { background: var(--raised); color: var(--ink); } .dotset .emblem:has(:checked) { background: var(--bib); color: var(--onbib); }
+.badges div { flex: none; width: 72px; display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 13px; font-weight: 600; }
+.badges .emblem { width: 60px; height: 60px; font-size: 27px; }
+a.primary, a.button { font: 600 21px/1.1 var(--display); border-radius: 14px; min-height: 54px; padding: 10px 18px; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; color: var(--ink); background: var(--raised); }
+a.primary { color: var(--onbib); background: var(--bib); }
 
 .tv main { width: 100%; padding: 0; gap: 0; }
 .tvleft { min-height: 60dvh; padding: 5vmin; gap: 2.4vmin; align-content: start; grid-template-rows: auto auto auto 1fr; }

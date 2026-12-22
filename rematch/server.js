@@ -6,6 +6,8 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DAY, Problem, code, esc, hash, same, text, token } from './lib.js';
 import { makeBoards } from './boards.js';
+import { makeClubs } from './clubs.js';
+import { COVERS, makeEvents, when } from './events.js';
 import { makePush } from './push.js';
 import { makeStreaks } from './streaks.js';
 
@@ -241,13 +243,21 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return {
       racesCreated: q('SELECT COUNT(*) n FROM races').get().n, racesRun: real.length,
       groups: groups.size, groupsRepeatedIn30Days: repeat, guests: guests.length, guestsWhoHosted: became,
-      ...boards.stats(), ...streaks.stats(),
+      ...boards.stats(), ...streaks.stats(), ...events.stats(), ...clubs.stats(),
     };
   }
 
-  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png' };
+  // An invite turns into a race on the day, with everyone who is going already on the start list.
+  const openRace = (b, names, req) => {
+    const made = createRace(b, req), race = find(made.code);
+    for (const name of names) addEntry(race, name, null);
+    return made;
+  };
+  const events = makeEvents({ db, q, limit, now, push, openRace, site: contact }), clubs = makeClubs({ db, q, limit, now, events });
+
+  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win', 'field', 'tug', 'picnic'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
@@ -255,7 +265,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     name, short_name: name.slice(0, 20), id: start, start_url: start, scope: '/', display: 'standalone', background_color: '#0c0e0d', theme_color: '#0c0e0d',
     icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
   });
-  const page = (title, description) => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description));
+  const page = (title, description, image = 'crew', app = '') => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
+    .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg`).replace('/app.webmanifest', `${app}/app.webmanifest`);
 
   async function body(req) {
     let s = '';
@@ -273,7 +284,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   async function handle(req, res) {
     const send = (status, content, type) => {
       res.writeHead(status, {
-        'content-type': type, 'cache-control': /^(font|image\/webp)/.test(type) ? 'public, max-age=604800' : 'no-store',
+        'content-type': type, 'cache-control': /^(font|image\/(webp|jpeg))/.test(type) ? 'public, max-age=604800' : 'no-store',
         'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
         'content-security-policy': "default-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'",
       });
@@ -308,6 +319,17 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
         const b = await body(req), made = streaks.actions[sm[2]](streaks.find(sm[1]), b, req);
         return json(200, sm[2] === 'delete' ? {} : { made, streak: streaks.view(streaks.find(sm[1]), req) });
       }
+      const xm = path.match(/^\/api\/(events|clubs)(?:\/([a-z0-9]{8})(?:\/([a-z]+))?)?$/);
+      if (xm) {
+        const [, kind, c, verb] = xm, it = kind === 'events' ? events : clubs;
+        if (!c && req.method === 'POST') return json(201, it.create(await body(req), req));
+        if (c && !verb && get) return json(200, it.view(it.find(c), req));
+        if (verb && Object.hasOwn(it.actions, verb) && req.method === 'POST') {
+          limit(req, 'write', 300, 60_000);
+          const b = await body(req), made = it.actions[verb](it.find(c), b, req);
+          return json(200, verb === 'delete' ? {} : { made, view: it.view(it.find(c), req) });
+        }
+      }
       const m = path.match(/^\/api\/races\/([a-z0-9]{8})(?:\/([a-z]+))?$/);
       if (m && !m[2] && get) return json(200, view(find(m[1]), req));
       if (m && m[2] && Object.hasOwn(actions, m[2]) && req.method === 'POST') {
@@ -330,7 +352,17 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       const streak = sp && q('SELECT name FROM streaks WHERE code = ?').get(sp[1]);
       // Each group installs as its own icon that opens straight on the group.
       if (streak && sp[2]) return send(200, manifest(streak.name, `/s/${sp[1]}`), 'application/manifest+json');
-      if (streak) return send(200, page(streak.name, 'Do the list every day. Keep each other honest.').replace('/app.webmanifest', `/s/${sp[1]}/app.webmanifest`), TYPE['.html']);
+      if (streak) return send(200, page(streak.name, 'Do the list every day. Keep each other honest.', 'crew', `/s/${sp[1]}`), TYPE['.html']);
+      const ep = path.match(/^\/([ec])\/([a-z0-9]{8})(\/app\.webmanifest|\/event\.ics)?$/);
+      const row = ep && q(`SELECT * FROM ${ep[1] === 'e' ? 'events' : 'clubs'} WHERE code = ?`).get(ep[2]);
+      if (row && ep[3] === '/app.webmanifest') return send(200, manifest(row.name, `/${ep[1]}/${ep[2]}`), 'application/manifest+json');
+      if (row && ep[1] === 'e' && ep[3]) return send(200, events.ics(events.read(row)), 'text/calendar; charset=utf-8');
+      if (row && !ep[3]) {
+        return send(200, ep[1] === 'e' ? page(row.name, row.status === 'cancelled' ? 'This one is cancelled.' : `You’re invited. ${when(row.starts, row.tz)}. Tap to RSVP.`, row.cover, `/e/${ep[2]}`)
+          : page(row.name, 'Join the run club. Every pace is welcome.', 'run', `/c/${ep[2]}`), TYPE['.html']);
+      }
+      if (path === '/plan') return send(200, page('Plan something', 'Send an invite, see who’s in, and race on the day.', 'field'), TYPE['.html']);
+      if (path === '/club') return send(200, page('Start a run club', 'One link. A run every week, set up for you.', 'run'), TYPE['.html']);
       if (path === '/streak') return send(200, page('Group streak', 'A daily list, a streak each, and friends who notice.'), TYPE['.html']);
       if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app, no accounts.'), TYPE['.html']);
       const known = ['/', '/new', '/stats'].includes(path);
@@ -342,8 +374,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
   const server = httpServer(handle);
   server.on('close', () => db.close());
-  server.sweep = streaks.sweep;
-  server.settled = streaks.settled;
+  server.sweep = () => { streaks.sweep(); events.sweep(); clubs.sweep(); };
+  server.settled = async () => { await streaks.settled(); await events.settled(); };
   return server;
 }
 

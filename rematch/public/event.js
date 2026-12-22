@@ -1,0 +1,200 @@
+import { COURSES } from './courses.js';
+import { chosen, coverPicker, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
+import {
+  action, api, ask, avatar, busy, closeSheets, copy, countdown, device, field, go, h, hero, icon, link as to, localInput, moment, ordinal, qr, shareLink, sheet, store, swap, tabs, toast, when,
+} from './ui.js';
+
+const GAMES = [
+  ['Sack race', 'One hop at a time, there and back. Pass the sack on.'], ['Tug of war', 'Best of three pulls.'], ['Three-legged race', 'Pairs, tied at the ankle.'],
+  ['Egg and spoon', 'Drop it and go back to the start.'], ['Water balloon toss', 'Step back after each catch. Last dry pair wins.'], ['Relay race', 'Four runners a team.'],
+];
+const TYPES = {
+  field: { label: 'Field day', name: 'Field day', cover: 'field', details: 'Teams, silly games and snacks. Wear shoes you can run in.' },
+  run: { label: '5K run', name: 'Saturday 5K', cover: 'run', details: '5 km. Walk it, jog it or race it.' },
+  fitness: { label: 'Fitness race', name: 'Fitness race', cover: 'fitness', details: 'Runs and stations. Scale anything you like.' },
+  relay: { label: 'Relay', name: 'Park relay', cover: 'relay', details: '4 x 1 km. Bring a team or find one there.' },
+  other: { label: 'Anything', name: 'Hangout', cover: 'picnic', details: '' },
+};
+const ANSWERS = { yes: ['🎉', 'Going'], maybe: ['🤔', 'Maybe'], no: ['😢', 'Can’t go'] };
+const writeGames = (list) => list.map(([n, how]) => (how ? `${n}: ${how}` : n)).join('\n');
+const readGames = (area) => lines(area).map((l) => { const i = l.indexOf(':'); return i < 0 ? { name: l } : { name: l.slice(0, i).trim(), how: l.slice(i + 1).trim() }; });
+
+// The fields that can also change after the invite is out.
+function planFields(e, onCover) {
+  const name = h('input', { required: true, maxLength: 60, value: e.name, autocomplete: 'off' }), starts = h('input', { type: 'datetime-local', required: true, value: localInput(e.starts) });
+  const place = h('input', { maxLength: 120, value: e.place, placeholder: 'Riverside Park, main gate', autocomplete: 'off' }), details = h('textarea', { maxLength: 600, rows: 3, value: e.details });
+  const cap = h('input', { type: 'number', inputMode: 'numeric', min: 2, max: 500, value: e.cap ?? '', placeholder: 'No limit' }), hide = h('input', { type: 'checkbox', checked: !!e.hidden });
+  return {
+    name, details, main: [field('What’s it called?', name), field('When', starts), field('Where', place)],
+    more: [field('Details', details), field('Most people who can come', cap), h('label', { className: 'check' }, hide, h('span', {}, 'Hide the address', h('small', {}, 'Only people who say Going or Maybe see it.'))), coverPicker(e.cover, onCover), tonePicker(e.tone)],
+    read: (form) => ({ name: name.value, starts: +new Date(starts.value), place: place.value, details: details.value, cap: cap.value === '' ? null : Number(cap.value), hide: hide.checked, cover: chosen(form, 'cover'), tone: chosen(form, 'tone') }),
+  };
+}
+
+export function planPage() {
+  const asked = new URLSearchParams(location.search).get('type'), sat = new Date();
+  let type = Object.hasOwn(TYPES, asked) ? asked : 'field';
+  sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
+  sat.setHours(10, 0, 0, 0);
+  const top = h('div'), draw = () => top.replaceChildren(hero(chosen(form, 'cover') || TYPES[type].cover, { title: 'Get everyone there.', sub: 'Make the invite, send one link, see who’s in.' }));
+  const f = planFields({ ...TYPES[type], starts: +sat, place: '', tone: 'bib' }, () => draw());
+  const who = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
+  const teams = h('select', {}, [2, 3, 4, 5, 6].map((n) => h('option', { value: n }, `${n} teams`)));
+  const games = h('textarea', { rows: 8, value: writeGames(GAMES) }), length = h('select', {}, Object.entries(COURSES).map(([k, c]) => h('option', { value: k }, c.label)));
+  const fieldDay = h('div', { className: 'stack' }, field('Teams', teams, 'You shuffle people into teams on the day.')), gamesField = field('Games, one per line', games, 'Add how to play after a colon.'), course = field('The course', length);
+  const pick = (k) => {
+    for (const [input, prop] of [[f.name, 'name'], [f.details, 'details']]) if (input.value === TYPES[type][prop]) input.value = TYPES[k][prop];
+    if (chosen(form, 'cover') === TYPES[type].cover) form.querySelector(`[name=cover][value=${TYPES[k].cover}]`).checked = true;
+    type = k;
+    fieldDay.hidden = gamesField.hidden = k !== 'field';
+    course.hidden = k !== 'fitness';
+    draw();
+  };
+  const form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
+    const res = await api('/events', { body: { ...f.read(form), kind: type, hostName: who.value, tz: tz(), teams: Number(teams.value), games: type === 'field' ? readGames(games) : [], legs: type === 'fitness' ? COURSES[length.value].legs : [] } });
+    store.set('name', who.value.trim());
+    store.set(`event:${res.code}`, { hostKey: res.hostKey, me: res.me });
+    go(`/e/${res.code}`);
+  }) },
+  h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you planning?'), Object.entries(TYPES).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === type, onchange: () => pick(k) }), h('span', {}, t.label)))),
+  ...f.main, nameField(who), fieldDay, course,
+  h('details', { className: 'more' }, h('summary', {}, icon('settings-2'), h('span', {}, 'Make it yours', h('small', {}, 'Photo, color, details, games and limits'))), h('div', { className: 'stack' }, gamesField, ...f.more)),
+  h('button', { className: 'primary' }, 'Make the invite'), h('p', { className: 'fine' }, 'Check your park’s rules before you invite a crowd. Everyone takes part at their own risk.')));
+  pick(type);
+  paint();
+  planPage.leave = () => { paint(); planPage.leave = null; };
+  swap([top, form, tabs('plan')], false);
+}
+
+export function eventPage(code, missing) {
+  const it = livePage({ owner: eventPage, letter: 'e', kind: 'event', code, missing, draw: page });
+  const { act, link } = it, ev = () => it.data;
+  const share = (e) => shareLink(ev().name, `You’re invited: ${ev().name}, ${when(ev().starts)}`, link)(e);
+  const over = () => ev().starts < Date.now() - 12 * 3_600_000;
+
+  // ---------- RSVP ----------
+  const rsvp = (answer) => busy(async () => {
+    const me = ev().me;
+    if (!me) return nameSheet(answer);
+    await act('rsvp', { rsvp: answer, plus: me.plus, pace: me.pace });
+  });
+  function nameSheet(answer) {
+    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '' });
+    const pace = ev().groups.length > 0 && h('select', {}, h('option', { value: '' }, 'Not sure yet'), ev().groups.map((g) => h('option', { value: g }, g)));
+    const send = async (claim) => {
+      try { await it.enter('rsvp', { name: input.value, rsvp: answer, pace: pace ? pace.value : null, claim }); } catch (e) {
+        const known = ev().guests.some((g) => g.name.toLowerCase() === input.value.trim().toLowerCase());
+        if (claim || e.status !== 409 || !known) throw e;
+        return sheet(`${input.value.trim()} is already on the list. Is that you?`, h('p', {}, 'Say yes if you answered from another browser or phone.'),
+          h('button', { className: 'primary', onclick: busy(() => send(true)) }, 'Yes, that’s me'), h('button', { onclick: (e) => e.currentTarget.closest('dialog').close() }, 'No, use another name'));
+      }
+      store.set('name', input.value.trim());
+      closeSheets();
+      if (answer === 'yes') toast('You’re in. See you there!');
+    };
+    sheet(answer === 'yes' ? 'You’re going!' : answer === 'maybe' ? 'Maybe is fine' : 'Next time', h('form', { className: 'stack', onsubmit: busy(() => send(false)) }, nameField(input), pace && field('Your pace', pace), h('button', { className: 'primary' }, 'Send my answer')));
+  }
+  const setGuests = (n) => busy(() => act('rsvp', { rsvp: 'yes', plus: n, pace: ev().me.pace }));
+
+  // ---------- People ----------
+  const swatch = (g) => g.team != null && h('i', { className: `swatch t${g.team}`, role: 'img', 'aria-label': `${ev().teams[g.team].name} team` });
+  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, avatar(g.name), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host) && h('small', {}, [g.host && 'Host', g.plus > 0 && `Bringing ${g.plus}`, g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
+    ev().host && !g.host && h('button', { className: 'round', 'aria-label': `Remove ${g.name}`, onclick: ask(`Remove ${g.name} from the list?`, () => act('remove', { guest: g.id }), 'Remove') }, icon('x')));
+  const guestSheet = () => sheet('Guest list', ...Object.entries(ANSWERS).map(([k, [, label]]) => [label, ev().guests.filter((g) => g.rsvp === k)]).filter(([, list]) => list.length).map(([label, list]) => h('section', {}, h('h2', {}, `${label} ${list.reduce((n, g) => n + 1 + g.plus, 0)}`), h('ul', { className: 'rows' }, list.map(line)))));
+
+  // ---------- Field day ----------
+  function resultSheet(i) {
+    const game = ev().games[i], order = [...(game.order || [])], box = h('div', { className: 'order' }), save = h('button', { className: 'primary', onclick: busy(async () => { await act('result', { game: i, order }); closeSheets(); celebrate(); }) }, 'Save the result');
+    const paintOrder = () => {
+      box.replaceChildren(...ev().teams.map((t, n) => h('button', { type: 'button', className: `t${n}`, 'aria-pressed': String(order.includes(n)), onclick: () => { if (order.includes(n)) order.splice(order.indexOf(n), 1); else order.push(n); paintOrder(); } }, t.name, h('b', {}, order.includes(n) ? ordinal(order.indexOf(n) + 1) : ''))));
+      save.disabled = order.length !== ev().teams.length;
+    };
+    paintOrder();
+    sheet(game.name, h('p', {}, 'Tap the teams in the order they finished.'), box, save, game.order && h('button', { onclick: busy(async () => { await act('result', { game: i, order: null }); closeSheets(); }) }, 'Clear this result'));
+  }
+  const winners = () => { const best = Math.max(...ev().teams.map((t) => t.points)); return ev().teams.filter((t) => t.points === best); };
+  function celebrate() {
+    if (ev()?.status !== 'done') return;
+    it.save({ cheered: true });
+    const top = winners(), n = ev().teams.indexOf(top[0]), names = ev().guests.filter((g) => g.team === n).map((g) => g.name);
+    moment({ image: 'win', top: ev().name, title: top.length > 1 ? 'It’s a tie!' : `${top[0].name} team wins!`, detail: top.length > 1 ? `${top.map((t) => t.name).join(' and ')}, ${top[0].points} points each.` : `${plural(top[0].points, 'point')}. ${names.slice(0, 8).join(', ')}`, button: 'See the scores',
+      extra: h('button', { className: 'primary', onclick: shareLink(ev().name, top.length > 1 ? `${ev().name} ended in a tie!` : `${top[0].name} team won ${ev().name}!`, link) }, icon('share'), 'Tell everyone') });
+  }
+  function moveSheet() {
+    const list = h('ul', { className: 'rows' }, ev().guests.filter((g) => g.rsvp === 'yes').map((g) => h('li', {}, h('span', {}, g.name), h('select', { 'aria-label': `Team for ${g.name}`, style: 'width:130px', onchange: async (e) => { try { await act('move', { guest: g.id, team: Number(e.target.value) }); } catch (err) { toast(err.message); } } },
+      g.team == null && h('option', { value: '' }, 'None'), ev().teams.map((t, i) => h('option', { value: i, selected: i === g.team }, t.name))))));
+    sheet('Teams', list, h('button', { onclick: busy(async () => { await act('teams'); closeSheets(); toast('Shuffled.'); }) }, 'Shuffle again'));
+  }
+  function gamesSheet() {
+    const area = h('textarea', { rows: 10, required: true, value: writeGames(ev().games.map((g) => [g.name, g.how])) });
+    sheet('Change the games', h('form', { className: 'stack', onsubmit: busy(async () => { await act('games', { games: readGames(area) }); closeSheets(); }) }, field('One per line', area, 'Add how to play after a colon.'), h('button', { className: 'primary' }, 'Save')));
+  }
+  function fieldDay() {
+    const e = ev(), started = e.games.some((g) => g.order), best = Math.max(...e.teams.map((t) => t.points)), made = e.guests.some((g) => g.team != null), my = e.me?.team;
+    return [
+      made && h('section', {}, h('h2', {}, my != null ? `You’re on ${e.teams[my].name}` : 'Teams'),
+        h('div', { className: 'teams' }, e.teams.map((t, i) => h('div', { className: `team t${i}${started && t.points === best ? ' lead' : ''}` }, t.name, h('b', { 'aria-label': plural(t.points, 'point') }, t.points), h('span', {}, plural(e.guests.reduce((n, g) => n + (g.team === i ? 1 + g.plus : 0), 0), 'person').replace('persons', 'people'))))),
+        e.host && h('button', { onclick: moveSheet }, 'Change teams')),
+      !made && e.host && e.going > 1 && h('button', { onclick: busy(async () => { await act('teams'); toast('Teams are ready.'); }) }, icon('users'), 'Shuffle everyone into teams'),
+      h('section', {}, h('h2', {}, 'The games'), h('ul', { className: 'rows' }, e.games.map((g, i) => h('li', {}, h('span', {}, g.name, g.how && h('small', {}, g.how)),
+        g.order && h('b', {}, `${e.teams[g.order[0]].name} won`), e.host && made && e.status !== 'cancelled' && h('button', { className: 'mini', 'aria-label': `${g.order ? 'Change' : 'Add'} result for ${g.name}`, onclick: () => resultSheet(i) }, g.order ? 'Edit' : 'Result')))),
+        e.host && !started && h('button', { onclick: gamesSheet }, icon('pencil'), 'Change the games'), h('p', { className: 'fine' }, e.teams.length > 2 ? '3 points for first, 2 for second, 1 for third.' : '3 points for a win, 1 for second.')),
+    ];
+  }
+
+  // ---------- Host ----------
+  function updateSheet() {
+    const area = h('textarea', { required: true, maxLength: 280, rows: 4, placeholder: 'Bring water. Parking is on Elm Street.' });
+    sheet('Message everyone', h('form', { className: 'stack', onsubmit: busy(async () => { await act('update', { body: area.value }); closeSheets(); toast('Posted. Phones with messages on will buzz.'); }) }, field('Your message', area, 'Goes to everyone who said Going or Maybe, and stays on this page.'), h('button', { className: 'primary' }, icon('send'), 'Send it')));
+  }
+  function editSheet() {
+    const f = planFields(ev()), form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => { await act('edit', f.read(form)); closeSheets(); toast('Saved.'); }) }, ...f.main, ...f.more, h('button', { className: 'primary' }, 'Save'), h('p', { className: 'fine' }, 'Guests get a message if the time or place changes.')));
+    sheet('Change the plan', form);
+  }
+  const settings = () => sheet('Host settings', h('button', { onclick: busy(() => copy(`${link}#host=${it.saved().hostKey}`, 'Host link copied. Keep it private.')) }, 'Copy my host link'), h('p', { className: 'fine' }, 'Use it to run this from another phone. Anyone who has it can change everything.'),
+    ev().status !== 'cancelled' && h('button', { className: 'danger', onclick: ask('Cancel it and tell everyone?', () => act('cancel'), 'Cancel the event') }, 'Cancel the event'),
+    h('button', { className: 'danger', onclick: ask('Delete this invite and its guest list? Nobody gets a message. You can’t undo this.', async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the invite'));
+  const openLine = ask('Open the start line? Everyone who’s going lands on the start list.', async () => {
+    const made = await act('race', { device });
+    if (made.hostKey) store.set(`race:${made.code}`, { ...store.get(`race:${made.code}`), hostKey: made.hostKey });
+    closeSheets();
+    go(`/r/${made.code}`);
+  }, 'Open the start line', false);
+  const inviteSheet = () => sheet('Invite people', qr(link, 'QR code for this invite'), h('button', { className: 'primary', onclick: share }, icon('share'), 'Share the link'));
+
+  // ---------- Page ----------
+  function chat() {
+    const e = ev(), input = h('input', { required: true, maxLength: 280, placeholder: 'Say something', 'aria-label': 'Say something', 'data-keep': 'say', autocomplete: 'off' });
+    if (!e.posts.length && !e.me) return null;
+    return h('section', {}, h('h2', {}, 'Chat'), e.me && h('form', { className: 'say', onsubmit: busy(async () => { const body = input.value; input.value = ''; try { await act('comment', { body }); } catch (err) { input.value = body; throw err; } }) }, input, h('button', { className: 'primary', 'aria-label': 'Send' }, icon('send'))),
+      e.posts.length > 0 && h('ul', { className: 'feed' }, e.posts.map((p) => h('li', { className: p.loud ? 'loud' : '' }, !p.loud && avatar(p.name || '?'), h('div', {}, h('small', {}, p.loud ? 'From the host' : p.name), p.body),
+        (e.host || p.guest === e.me?.id && p.guest) && h('button', { className: 'round', 'aria-label': 'Delete this message', onclick: ask('Delete this message?', () => act('unpost', { post: p.id }), 'Delete') }, icon('x'))))));
+  }
+  function page(e) {
+    const me = e.me, off = e.status === 'cancelled', yes = e.guests.filter((g) => g.rsvp === 'yes'), maybe = e.guests.filter((g) => g.rsvp === 'maybe').length, day = Date.now() > e.starts - 2 * 3_600_000 && !over();
+    // Everyone else sees who won once, when they next look.
+    if (e.status === 'done' && me && !e.host && !it.saved().cheered && !document.querySelector('dialog')) queueMicrotask(celebrate);
+    const race = ['run', 'fitness', 'relay'].includes(e.kind) && !off;
+    return [
+      hero(e.cover, { title: e.name, top: e.club ? e.club.name : TYPES[e.kind].label, back: e.club ? `/c/${e.club.code}` : '/' }, h('p', { className: 'chip' }, off ? 'Cancelled' : over() ? 'That was fun' : countdown(e.starts))),
+      h('div', { className: 'facts' }, h('p', {}, icon('calendar'), when(e.starts)),
+        e.place ? h('a', { href: `https://maps.google.com/?q=${encodeURIComponent(e.place)}`, target: '_blank', rel: 'noopener' }, icon('map-pin'), e.place) : e.hidden && h('p', {}, icon('map-pin'), 'RSVP to see the address'), e.by && h('p', {}, icon('users'), `Hosted by ${e.by}`)),
+      !off && !over() && h('section', {}, h('div', { className: 'rsvp', role: 'group', 'aria-label': 'Are you going?' }, Object.entries(ANSWERS).map(([k, [face, label]]) => h('button', { 'aria-pressed': String(me?.rsvp === k), onclick: rsvp(k) }, h('i', { 'aria-hidden': 'true' }, face), label))),
+        e.cap && h('p', { className: 'fine' }, e.going >= e.cap ? 'It’s full. “Maybe” tells the host you’re keen.' : `${plural(e.cap - e.going, 'spot')} left`),
+        me?.rsvp === 'yes' && h('ul', { className: 'rows' }, h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus')))),
+        me && me.rsvp !== 'no' && h('a', { className: 'button', href: `${it.path}/event.ics` }, icon('calendar'), 'Add to my calendar')),
+      me?.rsvp === 'yes' && day && !off && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => { await act('here', { on: !me.here }); if (!me.here) toast('Checked in. Have fun!'); }) }, icon('check'), me.here ? 'You’re checked in' : 'I’m here'),
+      e.race && h('a', { className: 'button primary', href: `/r/${e.race.code}`, onclick: to(`/r/${e.race.code}`) }, icon('timer'), e.race.status === 'done' ? 'See the results' : 'Go to the start line'),
+      h('section', {}, h('h2', {}, 'Who’s coming'), yes.length ? h('button', { className: 'faces', onclick: guestSheet, 'aria-label': 'See the guest list' }, yes.slice(0, 6).map((g) => avatar(g.name)), h('b', {}, `${e.going} going${maybe ? ` · ${maybe} maybe` : ''}`)) : h('p', {}, 'Nobody yet. Go first.')),
+      e.details && h('p', { style: 'white-space:pre-line' }, e.details),
+      e.kind === 'field' && fieldDay(),
+      e.legs.length > 0 && h('section', {}, h('h2', {}, 'The course'), h('ol', { className: 'course' }, e.legs.map((l) => h('li', {}, h('span', {}, l))))),
+      me && me.rsvp !== 'no' && !off && !over() && !e.club && it.reminders('Want a heads-up?', 'I’ll tell you if the plan changes, and remind you the night before.'),
+      chat(),
+      h('div', { className: 'rows' }, !e.host && h('button', { className: 'action', onclick: () => go('/plan') }, icon('plus'), h('span', {}, 'Plan your own'), icon('chevron-right')),
+        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
+        me && !e.guests.find((g) => g.id === me.id)?.host && action('x', 'Take me off the list', ask('Remove your name and messages?', async () => { await act('remove'); }, 'Remove me')), me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off'))),
+      (e.host || me) && !off && !over() && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: inviteSheet }, icon('share'), 'Invite people'))),
+    ].flat();
+  }
+}

@@ -1,16 +1,14 @@
 import {
-  action, api, app, ask, beep, bib, busy, buzz, claimHost, clock, closeSheets, copy, device, field, forget, go, h, hero, icon, link as to, localInput, moment,
+  action, api, app, ask, beep, bib, busy, buzz, claimHost, clock, closeSheets, coach, copy, countdown, device, field, forget, go, h, hero, icon, link as to, localInput, moment,
   ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when,
 } from './ui.js';
 import { boardPage, createBoardPage, show } from './board.js';
-import { coach, createStreakPage, streakPage } from './streak.js';
+import { createStreakPage, streakPage } from './streak.js';
+import { clubPage, createClubPage } from './club.js';
+import { eventPage, planPage } from './event.js';
 
-const RUN = 'Run 1 km';
-const COURSES = {
-  full: { label: 'Full: 8 x 1 km and 8 stations', legs: [RUN, 'SkiErg 1,000 m', RUN, 'Sled push 50 m', RUN, 'Sled pull 50 m', RUN, 'Burpee broad jumps 80 m', RUN, 'Row 1,000 m', RUN, 'Farmers carry 200 m', RUN, 'Sandbag lunges 100 m', RUN, '100 wall balls'] },
-  half: { label: 'Half: every distance cut in two', legs: ['Run 500 m', 'SkiErg 500 m', 'Run 500 m', 'Sled push 25 m', 'Run 500 m', 'Sled pull 25 m', 'Run 500 m', 'Burpee broad jumps 40 m', 'Run 500 m', 'Row 500 m', 'Run 500 m', 'Farmers carry 100 m', 'Run 500 m', 'Sandbag lunges 50 m', 'Run 500 m', '50 wall balls'] },
-  park: { label: 'Park: no equipment', legs: ['Run 400 m', '20 burpees', 'Run 400 m', '40 lunges', 'Run 400 m', '30 squats', 'Run 400 m', '20 push-ups'] },
-};
+import { COURSES } from './courses.js';
+
 const TYPES = {
   run: { label: '5K run', note: 'Just run', name: 'Saturday 5K', details: '5 km. Two laps of the park.' },
   relay: { label: 'Relay', note: 'Teams, one link', name: 'Park relay', details: '4 x 1 km. One entry per team. Tap finish when your last runner is in.' },
@@ -24,19 +22,23 @@ const ranked = (entries) => [...entries].sort((a, b) => (a.ms ?? 1e12) - (b.ms ?
 const GEAR = /sled|ski|row|wall ball|carry|sandbag/i;
 const photoOf = (race) => (race.type === 'custom' ? 'park' : race.type === 'fitness' && !race.legs.some((l) => GEAR.test(l)) ? 'park' : race.type);
 const course = (legs) => h('ol', { className: 'course' }, legs.map((l) => { const [amount, name] = part(l); return h('li', {}, h('span', {}, name), h('b', {}, amount)); }));
-const countdown = (ms) => {
-  const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
-  return d < 0 ? 'Now' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `${d} days`;
-};
 
 // ---------- Home ----------
 function homePage() {
   const mine = h('div', { className: 'stack' });
   const start = location.pathname;
   function fill() {
-    const all = recent(), races = all.filter((r) => r.path.startsWith('/r/')), boards = all.filter((r) => r.path.startsWith('/b/')), streaks = all.filter((r) => r.path.startsWith('/s/'));
+    const all = recent(), races = all.filter((r) => r.path.startsWith('/r/')), boards = all.filter((r) => r.path.startsWith('/b/')), streaks = all.filter((r) => r.path.startsWith('/s/')), clubs = all.filter((r) => r.path.startsWith('/c/'));
+    const plans = all.filter((r) => r.path.startsWith('/e/') && r.data.status !== 'cancelled' && r.data.starts > Date.now() - 12 * 3_600_000).sort((a, b) => a.data.starts - b.data.starts);
     const next = races.filter((r) => r.data.status !== 'done').sort((a, b) => (a.data.starts ?? 0) - (b.data.starts ?? 0)), past = races.filter((r) => r.data.status === 'done');
     mine.replaceChildren(...[
+      plans.length > 0 && h('section', {}, h('h2', {}, 'Coming up'), plans.slice(0, 4).map(({ path, data }) => {
+        const me = data.guests.find((g) => g.id === store.get(`event:${path.slice(3)}`)?.me?.id);
+        return h('a', { className: 'card', href: path, onclick: to(path) }, photo(data.cover), h('span', { className: 'chip' }, countdown(data.starts)), h('strong', {}, data.name),
+          h('span', {}, `${when(data.starts)} · ${data.going} going${me ? '' : ' · RSVP'}`));
+      })),
+      clubs.length > 0 && h('section', {}, h('h2', {}, 'Your run clubs'), h('div', { className: 'rows' }, clubs.slice(0, 4).map(({ path, data }) =>
+        h('a', { className: 'action', href: path, onclick: to(path) }, icon('users'), h('span', {}, data.name, h('small', {}, `Next run ${when(data.run.starts)} · ${data.run.count} going`)), icon('chevron-right'))))),
       streaks.length > 0 && h('section', {}, h('h2', {}, 'Your streaks'), h('div', { className: 'rows' }, streaks.slice(0, 4).map(({ path, data }) => {
         const me = data.members.find((m) => m.id === store.get(`streak:${path.slice(3)}`)?.member?.id), out = data.members.filter((m) => m.begun && !m.done && !m.finished).length;
         return h('a', { className: 'action', href: path, onclick: to(path) }, h('b', { className: `flame${me?.streak ? '' : ' out'}` }, icon('flame'), me?.streak ?? '–'), h('span', {}, data.name,
@@ -59,10 +61,12 @@ function homePage() {
   swap([
     fresh.length
       ? h('header', { className: 'bar' }, h('p', { className: 'mark' }, 'Rematch'))
-      : h('header', { className: 'hero' }, photo('run'), h('p', { className: 'mark herotop' }, 'Rematch'), h('h1', {}, 'Turn your friends into a race.'), h('p', { className: 'sub' }, 'Send a link, start together, tap when you finish.')),
+      : h('header', { className: 'hero' }, photo('run'), h('p', { className: 'mark herotop' }, 'Rematch'), h('h1', {}, 'Get your people moving.'), h('p', { className: 'sub' }, 'Races, field days, run clubs and streaks. One link, no app.')),
     mine,
-    h('section', {}, h('h2', {}, 'Start a race'), h('div', { className: 'rail' }, ['fitness', 'run', 'relay', 'custom'].map((k) =>
-      h('a', { className: 'card tall', href: `/new?type=${k}`, onclick: to(`/new?type=${k}`) }, photo(k === 'custom' ? 'crew' : k), h('strong', {}, TYPES[k].label), h('span', {}, TYPES[k].note))))),
+    h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [['field', 'Field day', 'Teams and silly games'], ['run', '5K run', 'Friends and a stopwatch'], ['fitness', 'Fitness race', 'Runs and stations'], ['relay', 'Relay', 'Teams, one link'], ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
+      h('a', { className: 'card tall', href: `/plan?type=${k}`, onclick: to(`/plan?type=${k}`) }, photo(k === 'other' ? 'picnic' : k), h('strong', {}, label), h('span', {}, note)))),
+      h('div', { className: 'rows' }, action('timer', 'Race right now', () => go('/new'), 'Skip the invite and go straight to the start line'))),
+    h('section', {}, h('h2', {}, 'Run clubs'), h('a', { className: 'card short', href: '/club', onclick: to('/club') }, photo('run'), h('strong', {}, 'Start a run club'), h('span', {}, 'A run every week, members, messages and awards. Free in beta.'))),
     h('section', {}, h('h2', {}, 'Keep a streak together'), h('a', { className: 'card coachcard', href: '/streak', onclick: to('/streak') }, coach('happy'), h('strong', {}, 'Group streak'), h('span', {}, '75 days, 30 days or your own. Friends notice if you skip.'))),
     h('section', {}, h('h2', {}, 'For gyms and groups'), h('a', { className: 'card short', href: '/challenge', onclick: to('/challenge') }, photo('crew'),
       h('strong', {}, 'Daily challenge board'), h('span', {}, 'One QR code. A new challenge every day.'))),
@@ -71,7 +75,7 @@ function homePage() {
   // Show what this phone remembers straight away, then refresh it.
   Promise.allSettled(fresh.slice(0, 8).map(async ({ path }) => {
     try {
-      const data = await api(path.replace('/r/', '/races/').replace('/b/', '/boards/').replace('/s/', '/streaks/'));
+      const data = await api(path.replace('/r/', '/races/').replace('/b/', '/boards/').replace('/s/', '/streaks/').replace('/e/', '/events/').replace('/c/', '/clubs/'));
       store.set('recent', recent().map((r) => (r.path === path ? { path, data } : r)));
     } catch (e) { if (e.status === 404) forget(path); }
   })).then(() => { if (location.pathname === start) fill(); });
@@ -147,7 +151,7 @@ function createPage(from) {
   swap([
     top,
     form,
-    !from && tabs('race'),
+    !from && tabs('plan'),
   ], false);
 }
 
@@ -522,7 +526,9 @@ function statsPage() {
         row('Guests who hosted their own', pct(s.guestsWhoHosted, s.guests), `${s.guestsWhoHosted} of ${s.guests} guests. Goal: 10%.`),
         row('Races finished', String(s.racesRun), `${s.racesCreated} created. A race counts once two people finish.`),
         row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`),
-        row('Streak groups still going in week two', pct(s.streakGroupsAlive, s.streakGroupsTwoWeeksOld), `${s.streakGroupsAlive} of ${s.streakGroupsTwoWeeksOld} groups at least two weeks old. ${s.streakPeopleReminded} of ${s.streakPeople} people have reminders on.`));
+        row('Streak groups still going in week two', pct(s.streakGroupsAlive, s.streakGroupsTwoWeeksOld), `${s.streakGroupsAlive} of ${s.streakGroupsTwoWeeksOld} groups at least two weeks old. ${s.streakPeopleReminded} of ${s.streakPeople} people have reminders on.`),
+        row('Invites with 5 or more going', pct(s.eventsWithFiveGoing, s.eventsCreated), `${s.eventsWithFiveGoing} of ${s.eventsCreated} invites.`),
+        row('Run clubs still running after a month', pct(s.clubsAlive, s.clubsMonthOld), `${s.clubsAlive} of ${s.clubsMonthOld} clubs at least four weeks old. ${s.clubsCreated} started in total.`));
     }) }, field('Admin key', input), h('button', { className: 'primary' }, 'Show')), out);
 }
 
@@ -531,12 +537,20 @@ function route() {
   racePage.leave?.();
   boardPage.leave?.();
   streakPage.leave?.();
+  eventPage.leave?.();
+  clubPage.leave?.();
+  planPage.leave?.();
+  createClubPage.leave?.();
   scrollTo(0, 0);
   document.title = 'Rematch';
   const m = location.pathname.match(/^\/r\/([a-z0-9]{8})$/);
   const b = location.pathname.match(/^\/b\/([a-z0-9]{8})(\/tv)?$/);
   const s = location.pathname.match(/^\/s\/([a-z0-9]{8})$/);
+  const x = location.pathname.match(/^\/([ec])\/([a-z0-9]{8})$/);
   if (m) racePage(m[1]);
+  else if (x) (x[1] === 'e' ? eventPage : clubPage)(x[2], missing);
+  else if (location.pathname === '/plan') planPage();
+  else if (location.pathname === '/club') createClubPage();
   else if (s) streakPage(s[1], missing);
   else if (location.pathname === '/streak') createStreakPage();
   else if (b) boardPage(b[1], !!b[2], missing);

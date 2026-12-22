@@ -1,5 +1,6 @@
+import { pushState, subscription, turnOn } from './remind.js';
 import {
-  action, api, app, ask, avatar, busy, claimHost, closeSheets, copy, field, forget, go, h, hero, icon, link as to, moment, qr,
+  action, api, app, ask, avatar, busy, claimHost, closeSheets, coach, copy, field, forget, go, h, hero, icon, link as to, moment, qr,
   remember, shareLink, sheet, stats, store, swap, tabs, toast,
 } from './ui.js';
 
@@ -9,7 +10,6 @@ const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 const nice = (t) => new Date(`2020-01-01T${t}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayName = (d) => new Date(`${d}T12:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-export const coach = (mood) => h('img', { className: 'coachpic', src: `/img/coach-${mood}.webp`, alt: '' });
 
 const PLANS = {
   hard: { label: '75-day', name: 'Our 75-day challenge', days: 75, rule: 'restart',
@@ -55,25 +55,6 @@ export function createStreakPage() {
     h('div', {}, h('h1', {}, 'Do the list. Keep the streak.'), h('p', {}, 'Your friends see if you did it. So does Coach Rewind.')), coach('happy')), form, tabs('streak')], false);
 }
 
-// ---------- Reminders ----------
-const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-function pushState(on) {
-  if (ios && !installed()) return 'install';
-  if (!supported()) return 'unsupported';
-  if (Notification.permission === 'denied') return 'blocked';
-  return Notification.permission === 'granted' && on ? 'on' : 'off';
-}
-async function subscription(create) {
-  const reg = await navigator.serviceWorker.register('/sw.js');
-  await navigator.serviceWorker.ready;
-  const have = await reg.pushManager.getSubscription();
-  if (have || !create) return have;
-  const { key } = await api('/push');
-  const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-}
 
 export function streakPage(code, missing) {
   const key = `streak:${code}`, link = `${location.origin}/s/${code}`;
@@ -170,9 +151,7 @@ export function streakPage(code, missing) {
 
   // ---------- Reminders ----------
   const enable = busy(async () => {
-    if (await Notification.requestPermission() !== 'granted') { accept(group, false); throw new Error('Reminders are off. You can allow them in your browser settings.'); }
-    let sub;
-    try { sub = await subscription(true); } catch { throw new Error('This browser couldn’t turn on reminders. Try Chrome or Safari.'); }
+    const sub = await turnOn().catch((e) => { accept(group, false); throw e; });
     store.set(key, { ...saved(), push: true });
     await act('subscribe', { sub: sub.toJSON(), hello: true, tz: tz() });
     accept(group, false);

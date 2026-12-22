@@ -139,7 +139,7 @@ export function beep(notes) {
     at += seconds * 0.8;
   }
 }
-export const buzz = (pattern) => navigator.vibrate?.(pattern);
+export const buzz = (pattern) => { if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(pattern); };
 
 // A full-screen moment: the tape snaps, paper falls, and the result lands.
 export function moment({ image, tone = '', before = [], title, top, detail, button = 'See the results', extra }, ...kids) {
@@ -163,7 +163,7 @@ export const remember = (path, data) => store.set('recent', [{ path, data }, ...
 export function tabs(current) {
   const board = recent().find((r) => r.path.startsWith('/b/'))?.path || '/challenge';
   const streak = recent().find((r) => r.path.startsWith('/s/'))?.path || '/streak';
-  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['race', '/new', 'timer', 'Race'], ['challenge', board, 'trophy', 'Challenge'], ['streak', streak, 'flame', 'Streak']].map(([id, path, i, label]) =>
+  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['plan', '/plan', 'calendar', 'Plan'], ['challenge', board, 'trophy', 'Challenge'], ['streak', streak, 'flame', 'Streak']].map(([id, path, i, label]) =>
     h('a', { href: path, 'aria-current': id === current && 'page', onclick: link(path) }, icon(i), label)));
 }
 
@@ -196,3 +196,10 @@ export function swap(kids, keep = true) {
     if (focus) i.focus();
   }
 }
+
+export const coach = (mood) => h('img', { className: 'coachpic', src: `/img/coach-${mood}.webp`, alt: '' });
+
+export const countdown = (ms) => {
+  const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+  return d < 0 ? 'Now' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `${d} days`;
+};

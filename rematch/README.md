@@ -1,10 +1,12 @@
 # Rematch (test version)
 
-Three things, with no accounts, no app download and no npm packages:
+Five things, with no accounts, no app download and no npm packages:
 
 - **Race together:** a 5K, relay, fitness race or your own. Share a link, start on a synced countdown, tap to finish, share the results, set up a rematch. Fitness races are timed station by station: full (8 x 1 km and 8 stations), half, a no-equipment park version, or your own list.
 - **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
 - **Group streak:** 75 days, 30 days or your own. Everyone ticks the same daily list, sees each other's streak, and can nudge whoever is behind. Coach Rewind sends push reminders.
+- **Invites:** one link with a cover photo, Going / Maybe / Can't go, plus-ones, a guest list, chat, calendar file and messages from the host. The address can stay hidden until someone answers. A 5K, relay or fitness race invite opens as a timed race on the day, with everyone who is going on the start list. A **field day** adds teams, games and points.
+- **Run club:** one permanent link. Each week's run is made automatically as an invite. Members check in, earn badges at 1, 5, 10, 25, 50, 100 and 200 runs, and leaders can message everyone or a group, give awards, add co-leaders and skip a week. Free in beta, up to 500 members (`MAX_MEMBERS` in `clubs.js`, which is where a paid limit would go).
 
 ## Run it
 
