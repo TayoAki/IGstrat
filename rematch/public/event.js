@@ -1,3 +1,4 @@
+import { SIZES } from './checklist.js';
 import { COURSES } from './courses.js';
 import { chosen, coverPicker, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import {
@@ -97,9 +98,42 @@ export function eventPage(code, missing) {
   }
   const setGuests = (n) => busy(() => act('rsvp', { rsvp: 'yes', plus: n, pace: ev().me.pace }));
 
+  function namesSheet() {
+    const { plus, names, pace } = ev().me, inputs = Array.from({ length: plus }, (_, i) => h('input', { maxLength: 30, autocomplete: 'off', value: names[i] || '', 'aria-label': `Guest ${i + 1}` }));
+    sheet('Who’s coming with you?', h('form', { className: 'stack', onsubmit: busy(async () => { await act('rsvp', { rsvp: 'yes', plus, pace, names: inputs.map((i) => i.value) }); closeSheets(); toast('Saved.'); }) },
+      ...inputs.map((i, n) => field(`Guest ${n + 1}`, i)), h('p', { className: 'fine' }, 'Names go on the start list, so they get their own time. Anyone with the link can see them.'), h('button', { className: 'primary' }, 'Save names')));
+  }
+
+  // ---------- Checklist and safety card ----------
+  const daysLeft = () => (ev().starts - Date.now()) / 86_400_000;
+  const due = (x) => { const d = daysLeft() - x.days; return d < 1 ? (x.days < 1 ? 'On the day' : 'Do this now') : `By ${new Date(ev().starts - x.days * 86_400_000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`; };
+  const item = (x, after) => h('li', { className: 'todo' }, h('label', {}, h('input', { type: 'checkbox', checked: x.done, onchange: async (e) => { try { await act('todo', { item: x.id, on: e.target.checked }); after?.(); } catch (err) { e.target.checked = x.done; toast(err.message); } } }),
+    h('span', {}, x.title, h('small', {}, x.why), !x.done && h('small', { className: 'due' }, due(x)))), x.id === 'card' && !x.done && h('button', { className: 'mini', type: 'button', onclick: safetySheet }, 'Fill in'));
+  const sizeSheet = () => sheet('How big is it?', ...Object.entries(SIZES).map(([k, s]) => h('button', { className: 'action pick', 'aria-pressed': String(ev().size === k), onclick: busy(async () => { await act('size', { size: k }); closeSheets(); }) }, h('span', {}, s.label, h('small', {}, s.note)), icon('chevron-right'))));
+  const allSheet = () => sheet('The whole list', h('ul', { className: 'rows' }, ev().todo.map((x) => item(x))), h('button', { onclick: () => { closeSheets(); sizeSheet(); } }, `Size: ${SIZES[ev().size].label}. Change it`));
+  function checklist(e) {
+    if (!e.size) return h('section', { className: 'panel' }, h('h2', {}, 'Get a checklist'), h('p', {}, 'Tell me how big it is and I’ll list what to do, and when.'), h('button', { onclick: sizeSheet }, icon('check'), 'Make my checklist'));
+    const left = e.todo.filter((x) => !x.done), s = SIZES[e.size];
+    return h('section', {}, h('h2', {}, 'Your checklist'), h('p', { className: 'fine' }, `${e.todo.length - left.length} of ${e.todo.length} done. Only you can see this.`),
+      s.lead > daysLeft() && left.some((x) => x.id === 'permit') && h('p', { className: 'warn' }, s.warn),
+      left.length ? h('ul', { className: 'rows' }, left.slice(0, 3).map((x) => item(x))) : h('p', {}, 'All done. Have a great day out there.'), h('button', { onclick: allSheet }, 'See the whole list'));
+  }
+  function safetySheet() {
+    const c = ev().safety || {}, f = Object.fromEntries(Object.entries({ address: [160, true, c.address ?? ev().place], lead: [40, true, c.lead ?? ev().by], phone: [20, true, c.phone], aed: [160, false, c.aed], shelter: [160, false, c.shelter], number: [20, true, c.number ?? '911'] })
+      .map(([k, [maxLength, required, value]]) => [k, h('input', { maxLength, required, value: value || '', autocomplete: 'off', ...(['phone', 'number'].includes(k) && { type: 'tel' }) })]));
+    sheet('Safety card', h('form', { className: 'stack', onsubmit: busy(async () => { await act('safety', Object.fromEntries(Object.entries(f).map(([k, i]) => [k, i.value]))); closeSheets(); toast('Saved. Guests can see it now.'); }) },
+      field('Exact address for an ambulance', f.address, 'Street and city, plus the gate or entrance to use.'), field('Who’s in charge', f.lead), field('Their phone number', f.phone, 'Only you and people who said Going or Maybe can see this.'),
+      field('Nearest AED (heart restarter)', f.aed, 'Ask the park, gym or school. Check it’s unlocked that day.'), field('Shelter from a storm', f.shelter, 'A solid building or cars. Not trees or tents.'), field('Emergency number', f.number), h('button', { className: 'primary' }, 'Save the card')));
+  }
+  const tel = (n) => `tel:${n.replace(/[^+\d]/g, '')}`;
+  const safetyCard = (e) => e.safety && h('details', { className: 'more safety', 'data-keep': 'safety' }, h('summary', {}, icon('shield'), h('span', {}, 'If someone gets hurt', h('small', {}, 'Address, AED and who to call'))), h('div', { className: 'stack' },
+    h('a', { className: 'button primary', href: tel(e.safety.number) }, `Call ${e.safety.number}`),
+    h('dl', {}, [['Tell them you’re at', e.safety.address], ['In charge', e.safety.lead], ['Nearest AED', e.safety.aed || 'Not known. Ask the host.'], ['Storm shelter', e.safety.shelter]].filter(([, v]) => v).map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
+    h('a', { className: 'button', href: tel(e.safety.phone) }, `Call ${e.safety.lead}`), h('p', { className: 'fine' }, 'Thunder? Get to shelter and wait 30 minutes after the last one.'), e.host && h('button', { onclick: safetySheet }, icon('pencil'), 'Change the card')));
+
   // ---------- People ----------
   const swatch = (g) => g.team != null && h('i', { className: `swatch t${g.team}`, role: 'img', 'aria-label': `${ev().teams[g.team].name} team` });
-  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, avatar(g.name), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host) && h('small', {}, [g.host && 'Host', g.plus > 0 && `Bringing ${g.plus}`, g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
+  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, avatar(g.name), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host) && h('small', {}, [g.host && 'Host', g.plus > 0 && (g.names.some(Boolean) ? `Bringing ${g.names.filter(Boolean).join(', ')}${g.plus > g.names.filter(Boolean).length ? ` + ${g.plus - g.names.filter(Boolean).length}` : ''}` : `Bringing ${g.plus}`), g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
     ev().host && !g.host && h('button', { className: 'round', 'aria-label': `Remove ${g.name}`, onclick: ask(`Remove ${g.name} from the list?`, () => act('remove', { guest: g.id }), 'Remove') }, icon('x')));
   const guestSheet = () => sheet('Guest list', ...Object.entries(ANSWERS).map(([k, [, label]]) => [label, ev().guests.filter((g) => g.rsvp === k)]).filter(([, list]) => list.length).map(([label, list]) => h('section', {}, h('h2', {}, `${label} ${list.reduce((n, g) => n + 1 + g.plus, 0)}`), h('ul', { className: 'rows' }, list.map(line)))));
 
@@ -155,11 +189,20 @@ export function eventPage(code, missing) {
   const settings = () => sheet('Host settings', h('button', { onclick: busy(() => copy(`${link}#host=${it.saved().hostKey}`, 'Host link copied. Keep it private.')) }, 'Copy my host link'), h('p', { className: 'fine' }, 'Use it to run this from another phone. Anyone who has it can change everything.'),
     ev().status !== 'cancelled' && h('button', { className: 'danger', onclick: ask('Cancel it and tell everyone?', () => act('cancel'), 'Cancel the event') }, 'Cancel the event'),
     h('button', { className: 'danger', onclick: ask('Delete this invite and its guest list? Nobody gets a message. You can’t undo this.', async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the invite'));
+  // Take this phone's racer along, so nobody has to type their name again.
+  async function toRace(c) {
+    const saved = store.get(`race:${c}`) || {};
+    if (ev().me?.rsvp === 'yes' && !saved.entry) try {
+      const entry = await act('bib', { device });
+      if (entry) store.set(`race:${c}`, { ...saved, entry });
+    } catch { /* they can still add their name there */ }
+    go(`/r/${c}`);
+  }
   const openLine = ask('Open the start line? Everyone who’s going lands on the start list.', async () => {
     const made = await act('race', { device });
     if (made.hostKey) store.set(`race:${made.code}`, { ...store.get(`race:${made.code}`), hostKey: made.hostKey });
     closeSheets();
-    go(`/r/${made.code}`);
+    await toRace(made.code);
   }, 'Open the start line', false);
   const inviteSheet = () => sheet('Invite people', qr(link, 'QR code for this invite'), h('button', { className: 'primary', onclick: share }, icon('share'), 'Share the link'));
 
@@ -182,10 +225,13 @@ export function eventPage(code, missing) {
         e.place ? h('a', { href: `https://maps.google.com/?q=${encodeURIComponent(e.place)}`, target: '_blank', rel: 'noopener' }, icon('map-pin'), e.place) : e.hidden && h('p', {}, icon('map-pin'), 'RSVP to see the address'), e.by && h('p', {}, icon('users'), `Hosted by ${e.by}`)),
       !off && !over() && h('section', {}, h('div', { className: 'rsvp', role: 'group', 'aria-label': 'Are you going?' }, Object.entries(ANSWERS).map(([k, [face, label]]) => h('button', { 'aria-pressed': String(me?.rsvp === k), onclick: rsvp(k) }, h('i', { 'aria-hidden': 'true' }, face), label))),
         e.cap && h('p', { className: 'fine' }, e.going >= e.cap ? 'It’s full. “Maybe” tells the host you’re keen.' : `${plural(e.cap - e.going, 'spot')} left`),
-        me?.rsvp === 'yes' && h('ul', { className: 'rows' }, e.groups.length > 0 && h('li', {}, h('span', {}, 'How are you doing it?'), h('select', { 'aria-label': 'How are you doing it?', style: 'width:160px', onchange: async (x) => { try { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: x.target.value }); } catch (err) { toast(err.message); it.redraw(); } } }, h('option', { value: '' }, 'Not sure yet'), e.groups.map((g) => h('option', { value: g, selected: g === me.pace }, g)))), h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus')))),
+        me?.rsvp === 'yes' && h('ul', { className: 'rows' }, e.groups.length > 0 && h('li', {}, h('span', {}, 'How are you doing it?'), h('select', { 'aria-label': 'How are you doing it?', style: 'width:160px', onchange: async (x) => { try { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: x.target.value }); } catch (err) { toast(err.message); it.redraw(); } } }, h('option', { value: '' }, 'Not sure yet'), e.groups.map((g) => h('option', { value: g, selected: g === me.pace }, g)))), h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus'))),
+          me.plus > 0 && h('li', {}, h('button', { className: 'add', onclick: namesSheet }, icon('pencil'), me.names.filter(Boolean).join(', ') || 'Add their names'))),
         me && me.rsvp !== 'no' && h('a', { className: 'button', href: `${it.path}/event.ics` }, icon('calendar'), 'Add to my calendar')),
       me?.rsvp === 'yes' && day && !off && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => { await act('here', { on: !me.here }); if (!me.here) toast('Checked in. Have fun!'); }) }, icon('check'), me.here ? 'You’re checked in' : 'I’m here'),
-      e.race && h('a', { className: 'button primary', href: `/r/${e.race.code}`, onclick: to(`/r/${e.race.code}`) }, icon('timer'), e.race.status === 'done' ? 'See the results' : 'Go to the start line'),
+      e.race && h('a', { className: 'button primary', href: `/r/${e.race.code}`, onclick: (x) => { x.preventDefault(); busy(() => toRace(e.race.code))(x); } }, icon('timer'), e.race.status === 'done' ? 'See the results' : 'Go to the start line'),
+      safetyCard(e),
+      e.host && !e.club && !off && !over() && checklist(e),
       h('section', {}, h('h2', {}, 'Who’s coming'), yes.length ? h('button', { className: 'faces', onclick: guestSheet, 'aria-label': 'See the guest list' }, yes.slice(0, 6).map((g) => avatar(g.name)), h('b', {}, `${e.going} going${maybe ? ` · ${maybe} maybe` : ''}`)) : h('p', {}, 'Nobody yet. Go first.'),
         yes.some((g) => g.pace) && h('p', { className: 'fine' }, e.groups.map((p) => [p, yes.filter((g) => g.pace === p).length]).filter(([, n]) => n).map(([p, n]) => `${p}: ${n}`).join(' · '))),
       e.details && h('p', { style: 'white-space:pre-line' }, e.details),
@@ -194,7 +240,7 @@ export function eventPage(code, missing) {
       me && me.rsvp !== 'no' && !off && !over() && !e.club && it.reminders('Want a heads-up?', 'I’ll tell you if the plan changes, and remind you the night before.'),
       chat(),
       h('div', { className: 'rows' }, !e.host && h('button', { className: 'action', onclick: () => go('/plan') }, icon('plus'), h('span', {}, 'Plan your own'), icon('chevron-right')),
-        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
+        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
         me && !e.guests.find((g) => g.id === me.id)?.host && action('x', 'Take me off the list', ask('Remove your name and messages?', async () => { await act('remove'); }, 'Remove me')), me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off'))),
       (e.host || me) && !off && !over() && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: inviteSheet }, icon('share'), 'Invite people'))),
     ].flat();

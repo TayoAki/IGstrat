@@ -67,7 +67,8 @@ export function makeClubs({ db, q, limit, now, events }) {
     const live = q("SELECT code FROM events WHERE club_id = ? AND status <> 'cancelled' AND starts > ? ORDER BY starts LIMIT 1").get(c.id, now() - 6 * HOUR);
     if (live) return events.find(live.code);
     const last = q('SELECT MAX(starts) t FROM events WHERE club_id = ?').get(c.id).t ?? 0;
-    return events.insert({ host_hash: c.host_hash, club_id: c.id, kind: 'run', name: c.name, cover: 'run', tone: c.tone, starts: nextSlot(c.tz, c.weekday, c.time, Math.max(last, now())), tz: c.tz, place: c.place, hide: 0,
+    const before = q('SELECT safety FROM events WHERE club_id = ? AND place = ? ORDER BY starts DESC LIMIT 1').get(c.id, c.place)?.safety; // same place, same card
+    return events.insert({ safety: before && JSON.parse(before), host_hash: c.host_hash, club_id: c.id, kind: 'run', name: c.name, cover: 'run', tone: c.tone, starts: nextSlot(c.tz, c.weekday, c.time, Math.max(last, now())), tz: c.tz, place: c.place, hide: 0,
       details: [c.distance, c.about].filter(Boolean).join('. '), cap: null, groups: c.groups });
   }
 
@@ -134,7 +135,7 @@ export function makeClubs({ db, q, limit, now, events }) {
   const everyone = (c) => q('SELECT * FROM clubbers WHERE club_id = ?').all(c.id);
   const actions = {
     join(c, b, req) {
-      limit(req, 'join', 60, 600_000);
+      limit(req, 'join', 400, 600_000);
       const name = text(b.name, 30, 'your name'), known = q('SELECT * FROM clubbers WHERE club_id = ? AND lower(name) = lower(?)').get(c.id, name);
       if (!known) return add(c, name, b.pace);
       if (b.claim !== true) throw new Problem(409, 'That name is already in this club.');

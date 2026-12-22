@@ -6,6 +6,7 @@ Five things, with no accounts, no app download and no npm packages:
 - **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
 - **Group streak:** 75 days, 30 days or your own. Everyone ticks the same daily list, sees each other's streak, and can nudge whoever is behind. Coach Rewind sends push reminders.
 - **Invites:** one link with a cover photo, Going / Maybe / Can't go, plus-ones, a guest list, chat, calendar file and messages from the host. The address can stay hidden until someone answers. A 5K, relay or fitness race invite opens as a timed race on the day, with everyone who is going on the start list. A **field day** adds teams, games and points.
+- **For hosts:** a private checklist that grows with the size of the event and reminds the host when something is due, a safety card for guests (address, AED, who to call), and named plus-ones who get their own place on the start list.
 - **Run club:** one permanent link. Each week's run is made automatically as an invite. Members check in, earn badges at 1, 5, 10, 25, 50, 100 and 200 runs, and leaders can message everyone or a group, give awards, add co-leaders and skip a week. Free in beta, up to 500 members (`MAX_MEMBERS` in `clubs.js`, which is where a paid limit would go).
 
 ## Run it
@@ -60,7 +61,7 @@ A person is counted by browser, so someone who switches phones or clears their d
 - Host control lives in the browser that created the race. Use "Copy my host link" as a backup.
 - Anyone with a race link can see the names in it, join late, or say "that's me" to a name already on the list. That keeps friends from getting stuck, and relies on them being friends. The host can undo any time.
 - Sound needs one tap on the page first (a browser rule), and an iPhone on silent may stay quiet.
-- 30 racers per race, 500 members per board.
+- 200 racers per race and 200 going per invite, 500 members per board.
 - Challenge scores are self-reported. The coach can remove any score.
 - Ticks are self-reported, and anyone with a group's link can see names and streaks, or say "that's me" to a name.
 - The built-in challenges and daily lists have not been reviewed by a coach or doctor. The 75-day list is demanding.

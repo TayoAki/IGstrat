@@ -261,7 +261,7 @@ Promotion is its own job: running stores, clubs, schools, workplaces, local cale
 
 Checked against the Rematch code on December 22, 2026.
 
-**Short answer:** Rematch is good for a **friends' 5K** today. It helps a **community 5K** with the invite and messages, but not with safety or paperwork. It is **not ready to run a public race**.
+**Short answer:** Rematch is good for a **friends' 5K**. For a **community 5K** it now handles the guest list, timing and reminders, but you still need your own permit, insurance and signed waivers. It is **not ready to run a public race** alone.
 
 ✅ does it · 🟡 partly · ❌ missing
 
@@ -273,31 +273,36 @@ Checked against the Rematch code on December 22, 2026.
 | Messages | 🟡 | Host messages, reminders, automatic notice if the plan changes | Only reaches people who turned messages on. No text or email |
 | Repeat runs, members, awards | ✅ | Run clubs, check-in, badges, awards | |
 | Start and timing | 🟡 | Same countdown on every phone, tap to finish, host can tap for others, works offline | One start for all. No chip timing or individual start times |
-| **Number of racers** | 🟡 | An invite holds 150 answers | **A race holds only 30. Extra people are left off the start list with no warning.** |
-| **Plus-ones in the race** | ❌ | They count as guests | They have no name, so they aren't on the start list |
+| Number of racers | ✅ | 200 per race and 200 going per invite. The host can find a runner by name or number at the finish | Bigger races need a timing company |
+| Plus-ones in the race | ✅ | They can be named and get their own place on the start list | |
 | Results and pace | ✅ | Places, times, pace, share card | No age groups or file to download |
 | Head count | 🟡 | "I'm here" check-in, and the host sees who hasn't finished | Check-in and race aren't linked. No "everyone is back" check |
 | Course | ❌ | A place and a text box | No map, turns, water or toilets |
-| **Waiver** | ❌ | One small line shown to the host | Nobody agrees to anything |
-| **Emergency info** | ❌ | | No emergency contact, AED spot or medical lead |
-| Weather | ❌ | Host can cancel and tell everyone | No forecast or warnings |
-| Volunteers | ❌ | Clubs have co-leaders | No jobs, shifts or instructions |
-| Planning checklist | ❌ | | Nothing guides a first-time host |
-| Permits, insurance, police | ❌ | One line: "Check your park's rules" | Could remind, but can't do it for you |
+| **Waiver** | ❌ | The checklist reminds the host to get one | Nobody signs anything in the app |
+| Emergency info | 🟡 | Safety card: exact address, AED, storm shelter, who's in charge, one-tap calls | No emergency contact for each runner |
+| Weather | 🟡 | Checklist reminder the day before. The host can move or cancel and tell everyone | No forecast or automatic warnings |
+| Volunteers | 🟡 | Checklist reminders to find and brief helpers | No sign-up, jobs or shifts |
+| Planning checklist | ✅ | Changes with the size of the event, shows due dates, warns if a permit may be too late, reminds the host | |
+| Permits, insurance, police | 🟡 | On the checklist with due dates | You still have to arrange them |
 | Money | ❌ | | No payments, shirts, refunds or budget |
 | Minors | ❌ | | No age question or parent's consent |
 | Privacy | 🟡 | First name only, no accounts | No privacy policy. Anyone with the link sees names |
 
-## What to build, in order
+## Built since the first check
 
-1. **Fix the 30-racer limit.** Match it to the invite and warn the host instead of silently dropping people. Let plus-ones have names.
-2. **A host checklist** that changes with the size: friends, community or public. It turns this guide into reminders with due dates.
-3. **A race-day safety card** on every invite: exact address, nearest AED, who's in charge, 911.
-4. **"I understand the risks" and an emergency contact** when people say they're going, seen only by the host. The wording needs a lawyer first.
-5. **Everyone's back:** who started, who finished, who's still out.
-6. **Course map:** upload a picture and mark start, turns, water and toilets.
-7. **Weather** on the invite, with heat and storm warnings.
-8. **Volunteer jobs** people can claim from the same link.
+- The 30-racer limit is now 200, and nobody is dropped silently.
+- Plus-ones can have names and their own times. Late answers reach the start list until the race starts.
+- A host checklist for friends, community or public events.
+- A safety card, seen only by the host and people who said Going or Maybe.
+- Your phone is linked to your race number when you go from the invite to the start line.
+
+## What to build next, in order
+
+1. **"I understand the risks" and an emergency contact** when people say they're going, seen only by the host. The wording needs a lawyer first.
+2. **Everyone's back:** who started, who finished, who's still out.
+3. **Course map:** upload a picture and mark start, turns, water and toilets.
+4. **Weather** on the invite, with heat and storm warnings.
+5. **Volunteer jobs** people can claim from the same link.
 
 **Leave to others for now:** chip timing, permits, insurance, and registration with payments. Companies already do these, and mistakes there are costly.
 

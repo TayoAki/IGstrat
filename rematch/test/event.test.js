@@ -18,6 +18,7 @@ test('invite: RSVP, plus-ones, limit, claiming a name, hidden address', async (t
   const ben = (await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'yes', plus: 1 })).made;
   let v = await call(url, null, as(ben));
   assert.deepEqual([v.place, v.going, v.me.plus], ['12 Elm St', 3, 1]);
+  assert.deepEqual(v.me.names, []);
   assert.equal((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 1, pace: 'Walk' })).view.me ?? (await call(url, null, as(ben))).me.pace, 'Walk');
   assert.equal((await call(`${url}/rsvp`, { name: 'Cy', rsvp: 'yes' })).status, 409);
   const cy = (await call(`${url}/rsvp`, { name: 'Cy', rsvp: 'maybe' })).made;
@@ -185,4 +186,66 @@ test('club: co-leaders and awards', async (t) => {
   assert.equal((await call(url, null, as(ben))).host, false);
   assert.equal((await call(`${url}/delete`, {}, host(c))).status, 200);
   assert.equal((await call(url)).status, 404);
+});
+
+test('invite to race: everyone lands on the start list, plus-ones too, and late answers follow', async (t) => {
+  const { call } = await setup(t), e = await call('/events', { ...plan, cap: null }), url = `/events/${e.code}`, names = async (c) => (await call(`/races/${c}`)).entries.map((x) => x.name);
+  const ben = (await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'yes', plus: 3, names: ['Dee', 'Ana'] })).made;
+  assert.deepEqual((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 3 })).view.guests[1].names, ['Dee', 'Ana'], 'leaving names out keeps them');
+  for (let i = 0; i < 38; i++) assert.equal((await call(`${url}/rsvp`, { name: `R${i}`, rsvp: 'yes' })).status, 200);
+  const race = (await call(`${url}/race`, { ...e.me, device: 'd-ana' }, host(e))).made;
+  let list = await names(race.code);
+  assert.equal(list.length, 43);
+  assert.equal(new Set(list).size, 43);
+  for (const n of ['Dee', 'Ana', 'Ana (Ben)', 'Ben’s guest']) assert.ok(list.includes(n), n);
+  assert.equal((await call(`/races/${race.code}`)).invite, e.code);
+  // The host's own phone gets its racer, and a stranger's key gets nothing.
+  const bib = (await call(`${url}/bib`, { ...e.me, device: 'd-ana' })).made;
+  assert.equal((await call(`/races/${race.code}`)).entries.find((x) => x.id === bib.id).name, 'Ana');
+  assert.equal((await call(`${url}/bib`, { ...e.me, device: 'other' })).made, null);
+  assert.equal((await call(`${url}/bib`, { id: e.me.id, key: ben.key, device: 'x' })).status, 403);
+  // Late changes.
+  const zoe = (await call(`${url}/rsvp`, { name: 'Zoe', rsvp: 'yes' })).made;
+  await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 1, names: ['Dee'] });
+  list = await names(race.code);
+  assert.ok(list.includes('Zoe') && list.includes('Dee') && !list.includes('Ana (Ben)') && !list.includes('Ben’s guest'));
+  await call(`${url}/remove`, zoe);
+  assert.ok(!(await names(race.code)).includes('Zoe'));
+  await call(`/races/${race.code}/start`, {}, { 'x-host-key': race.hostKey });
+  assert.equal((await call(`${url}/rsvp`, { name: 'Late', rsvp: 'yes' })).status, 200);
+  assert.ok(!(await names(race.code)).includes('Late'));
+});
+
+test('invite: 200 people at most, and the page says so', async (t) => {
+  const { call } = await setup(t), e = await call('/events', { ...plan, cap: null }), url = `/events/${e.code}`;
+  for (let i = 0; i < 33; i++) assert.equal((await call(`${url}/rsvp`, { name: `R${i}`, rsvp: 'yes', plus: 5 })).status, 200);
+  assert.equal((await call(`${url}/rsvp`, { name: 'Last', rsvp: 'yes', plus: 1 })).status, 409);
+  const last = await call(`${url}/rsvp`, { name: 'Last', rsvp: 'yes' });
+  assert.equal(last.view.going, 200);
+  const race = (await call(`${url}/race`, { ...e.me, device: 'd' }, host(e))).made;
+  assert.equal((await call(`/races/${race.code}`)).entries.length, 200);
+  assert.equal((await call('/events', { ...plan, cap: 201 })).status, 400);
+});
+
+test('checklist and safety card: host only, private until you are coming', async (t) => {
+  const { call, inbox, at: clock, add } = await setup(t), e = await call('/events', plan), url = `/events/${e.code}`;
+  const ben = (await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'yes' })).made, card = { address: '12 Elm St, north gate', lead: 'Ana', phone: '+1 (555) 010-0100', aed: 'Front desk' };
+  for (const [v, b] of [['size', { size: 'public' }], ['todo', { item: 'permit', on: true }], ['safety', card]]) assert.equal((await call(`${url}/${v}`, { ...ben, ...b }, as(ben))).status, 403, v);
+  const count = async (size) => (await call(`${url}/size`, { size }, host(e))).view.todo.length;
+  const [a, b, c] = [await count('friends'), await count('community'), await count('public')];
+  assert.ok(a < b && b < c);
+  assert.equal((await call(`${url}/size`, { size: 'constructor' }, host(e))).status, 400);
+  assert.equal((await call(`${url}/todo`, { item: 'nope', on: true }, host(e))).status, 400);
+  await count('friends');
+  assert.ok((await call(`${url}/todo`, { item: 'walk', on: true }, host(e))).view.todo.find((x) => x.id === 'walk').done);
+  assert.equal((await call(`${url}/safety`, { ...card, phone: 'javascript:1' }, host(e))).status, 400);
+  assert.equal((await call(`${url}/safety`, card, host(e))).view.safety.number, '911');
+  assert.equal((await call(url)).safety, null);
+  assert.equal((await call(url)).todo, undefined);
+  assert.equal((await call(url, null, as(ben))).safety.phone, card.phone);
+  await call(`${url}/rsvp`, { ...ben, rsvp: 'no' });
+  assert.equal((await call(url, null, as(ben))).safety, null);
+  await call(`${url}/subscribe`, { ...e.me, sub: add('ana') }); inbox.splice(0);
+  assert.deepEqual((await clock(at(15, 10, 5))).map((m) => m.title), ['2 things to do for Park 5K']);
+  assert.deepEqual(await clock(at(15, 10, 6)), []);
 });

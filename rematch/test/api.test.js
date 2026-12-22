@@ -93,7 +93,7 @@ test('bad input is refused', async (t) => {
   assert.equal((await fetch(`${base}/api/races`, { method: 'POST', body: '[1' })).status, 400);
   const r = await create();
   assert.equal((await call(`/api/races/${r.code}/join`, { name: 'ana', device: 'd' })).status, 409, 'duplicate name');
-  for (let i = 0; i < 29; i++) await call(`/api/races/${r.code}/join`, { name: `R${i}`, device: 'd' });
+  for (let i = 0; i < 199; i++) await call(`/api/races/${r.code}/join`, { name: `R${i}`, device: 'd' });
   assert.equal((await call(`/api/races/${r.code}/join`, { name: 'Late', device: 'd' })).status, 409, 'full');
 });
 

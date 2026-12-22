@@ -13,7 +13,7 @@ import { makeStreaks } from './streaks.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const COUNTDOWN_MS = 10_000;
-const MAX_ENTRIES = 30;
+export const MAX_ENTRIES = 200;
 const MAX_LEGS = 24;
 const TYPES = ['run', 'relay', 'fitness', 'custom'];
 
@@ -104,7 +104,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return {
       now: now(), host: isHost(race, req), code: race.code, name: race.name, type: race.type,
       legs: JSON.parse(race.legs), details: race.details, place: race.place, starts: race.starts, status: race.status,
-      startAt: race.start_at, next: race.next_code,
+      startAt: race.start_at, next: race.next_code, invite: q('SELECT code FROM events WHERE race_code = ?').get(race.code)?.code ?? null,
       entries: entries.map((e) => ({ id: e.id, bib: e.bib, name: e.name, ms: e.finish_ms, splits: JSON.parse(e.splits), dnf: !!e.dnf })),
     };
   }
@@ -157,7 +157,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
 
   const actions = {
     join(race, b, req) {
-      limit(req, 'join', 60, 600_000);
+      limit(req, 'join', 400, 600_000);
       if (race.status === 'done') throw new Problem(409, 'This race is over.');
       return addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), b.claim === true);
     },
@@ -248,16 +248,30 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
 
   // An invite turns into a race on the day, with everyone who is going already on the start list.
-  const openRace = (b, names, req) => {
-    const made = createRace(b, req), race = find(made.code);
-    for (const name of names) addEntry(race, name, null);
-    return made;
+  const races = {
+    open(b, names, req) {
+      const made = createRace(b, req), race = find(made.code);
+      for (const name of names) addEntry(race, name, null);
+      return made;
+    },
+    // Late answers still reach the start list, until the race starts. Names someone already picked up stay.
+    sync(c, before, after) {
+      const race = q("SELECT * FROM races WHERE code = ? AND status = 'open'").get(c), same = (a, b) => a.toLowerCase() === b.toLowerCase();
+      if (!race) return;
+      for (const name of before) if (!after.some((x) => same(x, name))) q('DELETE FROM entries WHERE race_id = ? AND lower(name) = lower(?) AND key_hash IS NULL').run(race.id, name);
+      for (const name of after) if (!before.some((x) => same(x, name)) && !q('SELECT 1 FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name)) addEntry(race, name, null);
+    },
+    // Hands a guest their own racer, so their phone can time them.
+    claim(c, name, device) {
+      const race = find(c), known = q('SELECT * FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name);
+      return known && (!known.key_hash || known.device === device) ? addEntry(race, name, device, true) : null;
+    },
   };
-  const events = makeEvents({ db, q, limit, now, push, openRace, site: contact }), clubs = makeClubs({ db, q, limit, now, events });
+  const events = makeEvents({ db, q, limit, now, push, races, maxRacers: MAX_ENTRIES, site: contact }), clubs = makeClubs({ db, q, limit, now, events });
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win', 'field', 'tug', 'picnic'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win', 'field', 'tug', 'picnic'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();

@@ -352,3 +352,15 @@ a.primary { color: var(--onbib); background: var(--bib); }
   .sheet[open] { animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 }
+
+/* Checklist and safety card */
+.todo label { display: flex; gap: 14px; align-items: flex-start; flex: 1; min-width: 0; min-height: 46px; padding: 6px 0; cursor: pointer; }
+.todo input { width: 26px; height: 26px; min-height: 0; flex: none; margin: 0; accent-color: var(--bib); }
+.todo .due { color: var(--bib); font-weight: 600; }
+.warn { padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--bib) 16%, var(--ground)); border-left: 4px solid var(--bib); }
+.pick { width: 100%; text-align: left; }
+.pick span { flex: 1; min-width: 0; }
+.pick small { display: block; font-weight: 400; }
+.safety dl { display: grid; gap: 12px; margin: 0; }
+.safety dt { color: var(--soft); font-size: 14px; }
+.safety dd { margin: 0; font-weight: 600; font-size: 18px; overflow-wrap: anywhere; }

@@ -146,7 +146,7 @@ function createPage(from) {
     hostField,
     more,
     h('button', { className: 'primary' }, from ? 'Create the rematch' : 'Create the race'),
-    h('p', { className: 'fine' }, 'Made for small private groups, up to 30 racers. Check your park’s rules, stay off roads with traffic, and race at your own risk.'));
+    h('p', { className: 'fine' }, 'Made for small private groups, up to 200 racers. Check your park’s rules, stay off roads with traffic, and race at your own risk.'));
   // Never let a missing field hide inside the closed section.
   form.addEventListener('invalid', (e) => { if (more.contains(e.target)) more.open = true; }, true);
   swap([
@@ -283,6 +283,7 @@ function racePage(raceCode) {
         }, icon('x')))),
       race.host && h('li', {}, h('button', { className: 'add', onclick: addForm }, icon('user-plus'), team() ? 'Add a team' : 'Add someone without a phone')))),
       race.legs.length > 0 && h('section', {}, h('h2', {}, 'The course'), course(race.legs)),
+      plan(),
       h('div', { className: 'rows' }, action('qr-code', 'Show a QR code to scan', showQr), race.host && action('settings-2', 'Host settings', hostTools)),
       (me || race.host) && h('div', { className: 'dock' }, h('div', {},
         h('button', { className: race.host && n > 1 ? '' : 'primary', onclick: share }, icon('share'), race.host ? 'Invite' : 'Invite someone else'),
@@ -340,6 +341,11 @@ function racePage(raceCode) {
 
   const dropOut = (e) => h('button', { className: 'round', 'aria-label': `${e.name} did not finish`, onclick: ask(`Mark ${e.name} as not finishing?`, () => act('dnf', { id: e.id }), 'Did not finish') }, icon('x'));
 
+  let find = '';
+  const matches = (e) => { const f = find.trim().toLowerCase(); return !f || (/^\d+$/.test(f) ? String(e.bib).startsWith(f) : e.name.toLowerCase().includes(f)); };
+  const sift = () => { const out = new Map(race.entries.map((e) => [String(e.id), e])); for (const d of app.querySelectorAll('.taps > div')) d.hidden = !matches(out.get(d.dataset.id)); };
+  const plan = () => race.invite && h('a', { className: 'button', href: `/e/${race.invite}`, onclick: (x) => { x.preventDefault(); go(`/e/${race.invite}`); } }, icon('shield'), 'Invite and safety card');
+
   function running() {
     const me = myEntry(), saving = new Map(queue().filter((f) => f.leg == null && f.startAt === race.startAt).map((f) => [f.id, f]));
     const waiting = me && saving.get(me.id), list = ranked(race.entries);
@@ -354,10 +360,12 @@ function racePage(raceCode) {
       me && mineDone && h('section', { className: 'done' }, bib(me.bib, me.name), h('p', {}, me.ms != null ? `${ordinal(list.find((e) => e.id === me.id).place)} so far` : 'Saved on your phone. Sending it when you have signal.'),
         h('strong', {}, clock(me.ms ?? waiting.at - waiting.startAt, true)), h('p', {}, 'You’re done. Results appear here when everyone is in.')),
       race.host && !going && out.length > 0 && h('section', {}, h('h2', {}, 'Tap a name as they cross the line'),
-        h('div', { className: 'taps' }, out.map((e) => h('div', {},
-          h('button', { className: 'tap', onclick: finishTap(e, false) }, bib(e.bib), e.name), dropOut(e))))),
+        race.entries.length > 15 && h('input', { type: 'search', 'aria-label': 'Find a name or number', placeholder: 'Find a name or number', 'data-keep': 'find', value: find, oninput: (x) => { find = x.target.value; sift(); } }),
+        h('div', { className: 'taps' }, out.map((e) => h('div', { hidden: !matches(e), 'data-id': e.id },
+          h('button', { className: 'tap', onclick: () => { const box = app.querySelector('[data-keep=find]'); find = ''; if (box) box.value = ''; sift(); return finishTap(e, false)(); } }, bib(e.bib), e.name), dropOut(e))))),
       h('section', {}, h('h2', {}, `${race.entries.filter((e) => e.ms != null).length} of ${race.entries.length} finished`),
         saving.size > 0 && h('p', {}, `${saving.size} saved on this phone, waiting for signal.`), board(list, me, race.host && going ? out : [])),
+      plan(),
       race.host && h('div', { className: 'rows' },
         action('check', 'End the race', saving.size ? () => toast('Wait for signal so the saved times can send.') : out.length ? ask(`${out.length} still racing. End now and mark them as not finishing?`, () => act('end'), 'End the race') : busy(() => act('end'))),
         action('user-plus', team() ? 'Add a team' : 'Add someone without a phone', addForm),
