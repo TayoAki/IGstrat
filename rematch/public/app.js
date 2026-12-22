@@ -1,6 +1,6 @@
 import {
-  action, api, app, ask, beep, bib, busy, buzz, claimHost, clock, closeSheets, coach, copy, countdown, device, field, forget, go, h, hero, icon, link as to, localInput, moment,
-  ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when,
+  action, api, app, ask, beep, bib, busy, buzz, claimHost, clock, closeSheets, coach, copy, countdown, device, field, forget, go, h, hero, icon, link as to, moment,
+  ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when, whenField, pace, sameName,
 } from './ui.js';
 import { boardPage, createBoardPage, show } from './board.js';
 import { createStreakPage, streakPage } from './streak.js';
@@ -63,7 +63,7 @@ function homePage() {
       ? h('header', { className: 'bar' }, h('p', { className: 'mark' }, 'Rematch'))
       : h('header', { className: 'hero' }, photo('run'), h('p', { className: 'mark herotop' }, 'Rematch'), h('h1', {}, 'Get your people moving.'), h('p', { className: 'sub' }, 'Races, field days, run clubs and streaks. One link, no app.')),
     mine,
-    h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [['field', 'Field day', 'Teams and silly games'], ['run', '5K run', 'Friends and a stopwatch'], ['fitness', 'Fitness race', 'Runs and stations'], ['relay', 'Relay', 'Teams, one link'], ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
+    h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [['run', '5K run', 'Walk it, jog it or race it'], ['field', 'Field day', 'Teams and silly games'], ['fitness', 'Fitness race', 'Runs and stations'], ['relay', 'Relay', 'Teams, one link'], ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
       h('a', { className: 'card tall', href: `/plan?type=${k}`, onclick: to(`/plan?type=${k}`) }, photo(k === 'other' ? 'picnic' : k), h('strong', {}, label), h('span', {}, note)))),
       h('div', { className: 'rows' }, action('timer', 'Race right now', () => go('/new'), 'Skip the invite and go straight to the start line'))),
     h('section', {}, h('h2', {}, 'Run clubs'), h('a', { className: 'card short', href: '/club', onclick: to('/club') }, photo('run'), h('strong', {}, 'Start a run club'), h('span', {}, 'A run every week, members, messages and awards. Free in beta.'))),
@@ -84,14 +84,14 @@ function homePage() {
 // ---------- Create ----------
 function createPage(from) {
   const wanted = new URLSearchParams(location.search).get('type');
-  let type = from?.type || (Object.hasOwn(TYPES, wanted) ? wanted : 'fitness');
+  let type = from?.type || (Object.hasOwn(TYPES, wanted) ? wanted : 'run');
   const saturday = new Date();
   saturday.setDate(saturday.getDate() + ((6 - saturday.getDay() + 7) % 7 || 7));
   saturday.setHours(9, 0, 0, 0);
   const name = h('input', { required: true, maxLength: 60, value: from?.name || TYPES[type].name, autocomplete: 'off' });
   const details = h('textarea', { maxLength: 300, rows: 3, value: from?.details ?? TYPES[type].details });
   const place = h('input', { maxLength: 100, value: from?.place || '', placeholder: 'Main gate, Riverside Park', autocomplete: 'off' });
-  const starts = h('input', { type: 'datetime-local', value: localInput(+saturday), min: localInput(Date.now()) });
+  const starts = whenField(+saturday, { name });
   const hostName = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
   const hostLabel = h('span', {}, 'Your name');
   const racing = h('input', { type: 'checkbox', checked: true, onchange: () => { hostName.required = racing.checked; hostField.hidden = !racing.checked; } });
@@ -115,9 +115,10 @@ function createPage(from) {
       h('label', { className: 'check' }, racing, h('span', {}, 'I’m racing too'))));
   const setType = (t) => {
     legFields.hidden = lengthField.hidden = t !== 'fitness';
-    if (name.value === TYPES[type].name) name.value = TYPES[t].name;
+    if (sameName(name.value, TYPES[type].name)) name.value = TYPES[t].name;
     if (details.value === TYPES[type].details) details.value = TYPES[t].details;
     type = t;
+    if (!from) starts.sync();
     hostLabel.textContent = t === 'relay' ? 'Your team name' : 'Your name';
     paint();
   };
@@ -127,7 +128,7 @@ function createPage(from) {
       hostKey: from?.hostKey,
       body: {
         name: name.value, type, details: details.value, place: place.value, device,
-        starts: starts.value ? +new Date(starts.value) : null,
+        starts: starts.get(),
         legs: type === 'fitness' ? list() : [],
         racing: racing.checked, hostName: racing.checked ? hostName.value : '', parent: from?.code,
       },
@@ -138,10 +139,10 @@ function createPage(from) {
   });
   const form = h('form', { className: 'stack', onsubmit: submit },
     h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you racing?'),
-      ['fitness', 'run', 'relay', 'custom'].map((k) => h('label', {},
+      ['run', 'fitness', 'relay', 'custom'].map((k) => h('label', {},
         h('input', { type: 'radio', name: 'type', value: k, checked: k === type, onchange: () => setType(k) }), h('span', {}, TYPES[k].label)))),
     lengthField,
-    field('When', starts),
+    starts.el,
     hostField,
     more,
     h('button', { className: 'primary' }, from ? 'Create the rematch' : 'Create the race'),
@@ -402,7 +403,7 @@ function racePage(raceCode) {
   const board = (list, me, out = []) => h('ol', { className: 'rows' }, list.map((e) => {
     const tap = e.id !== me?.id && out.some((o) => o.id === e.id), now = race.legs[e.splits.length] ?? 'Racing';
     return h('li', { className: e.id === me?.id ? 'me' : '' },
-      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, tap && h('small', {}, now)),
+      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, tap && h('small', {}, now), pace(race, e.ms) && h('small', {}, pace(race, e.ms))),
       tap ? [h('button', { className: 'tap mini', 'aria-label': `${e.name} finished`, onclick: finishTap(e, false) }, 'Finished'), dropOut(e)]
         : h('time', {}, e.ms != null ? clock(e.ms, true) : e.dnf ? 'Did not finish' : now),
       race.host && (e.ms != null || e.dnf) && h('button', { className: 'round', 'aria-label': `Undo ${e.name}`, onclick: ask(`Clear ${e.name}’s result${race.status === 'done' ? ' and reopen the race' : ''}?`, () => act('undo', { id: e.id }), 'Clear result') }, icon('rotate-ccw')));
@@ -443,7 +444,7 @@ function racePage(raceCode) {
     return [
       hero(me?.place === 1 ? 'win' : 'finish', { title: winner?.ms == null ? 'That’s a wrap.' : me?.place === 1 ? 'You won.' : `${winner.name} takes it.`, sub: race.name, top: 'Results' }),
       stats(me?.ms != null
-        ? [['Your time', clock(me.ms, true)], ['Your place', `${ordinal(me.place)} of ${list.length}`], me.place === 1 ? ['Won by', done[1] ? clock(done[1].ms - me.ms, true) : '–'] : ['Behind first', `+${clock(me.ms - winner.ms, true)}`]]
+        ? [['Your time', clock(me.ms, true)], ['Your place', `${ordinal(me.place)} of ${list.length}`], pace(race, me.ms) ? ['Your pace', pace(race, me.ms)] : me.place === 1 ? ['Won by', done[1] ? clock(done[1].ms - me.ms, true) : '–'] : ['Behind first', `+${clock(me.ms - winner.ms, true)}`]]
         : [['Winning time', winner?.ms != null ? clock(winner.ms, true) : '–'], ['Finished', `${done.length} of ${list.length}`], ['Date', new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric' })]]),
       h('section', {}, h('h2', {}, 'Leaderboard'), board(list, me)),
       me?.splits.length > 0 && splitTable(me),
@@ -490,7 +491,7 @@ async function shareCard(race, list, me) {
   x.fillStyle = W; face(64); x.fillText(fit(race.name, 960), 60, 420);
   if (star?.ms != null) { x.fillStyle = Y; let size = 280; do { face(size); size -= 10; } while (x.measureText(clock(star.ms, true)).width > 960); x.fillText(clock(star.ms, true), 52, 660); }
   x.fillStyle = W; face(46, 600);
-  x.fillText(fit([star?.place && `${star.name}, ${ordinal(star.place)} of ${list.length}`, new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join('  ·  '), 960), 60, 735);
+  x.fillText(fit([pace(race, star?.ms), star?.place && `${star.name}, ${ordinal(star.place)} of ${list.length}`, new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })].filter(Boolean).join('  ·  '), 960), 60, 735);
   let rows = list.slice(0, 5);
   if (mine && !rows.includes(mine)) rows = [...list.slice(0, 4), mine];
   rows.forEach((e, i) => {

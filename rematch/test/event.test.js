@@ -18,6 +18,7 @@ test('invite: RSVP, plus-ones, limit, claiming a name, hidden address', async (t
   const ben = (await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'yes', plus: 1 })).made;
   let v = await call(url, null, as(ben));
   assert.deepEqual([v.place, v.going, v.me.plus], ['12 Elm St', 3, 1]);
+  assert.equal((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 1, pace: 'Walk' })).view.me ?? (await call(url, null, as(ben))).me.pace, 'Walk');
   assert.equal((await call(`${url}/rsvp`, { name: 'Cy', rsvp: 'yes' })).status, 409);
   const cy = (await call(`${url}/rsvp`, { name: 'Cy', rsvp: 'maybe' })).made;
   assert.equal((await call(`${url}/rsvp`, { ...ben, rsvp: 'no' })).status, 200);

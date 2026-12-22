@@ -203,3 +203,26 @@ export const countdown = (ms) => {
   const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
   return d < 0 ? 'Now' : d === 0 ? 'Today' : d === 1 ? 'Tomorrow' : `${d} days`;
 };
+
+const WEEKDAY = /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day(?= )/;
+// Still the name we suggested, whatever day it says.
+export const sameName = (a, b) => a.replace(WEEKDAY, '') === b.replace(WEEKDAY, '');
+// Date and time as two slim boxes. A name like "Saturday 5K" follows the day you pick.
+export function whenField(ms, { required = false, name } = {}) {
+  const [day, hour] = localInput(ms).split('T'), today = localInput(Date.now()).slice(0, 10);
+  const date = h('input', { type: 'date', required, value: day, min: day < today ? day : today, 'aria-label': 'Date' }), time = h('input', { type: 'time', required, value: hour, 'aria-label': 'Time' });
+  const weekday = () => new Date(`${date.value}T12:00`).toLocaleDateString('en-US', { weekday: 'long' });
+  const sync = () => { if (name && date.value) name.value = name.value.replace(WEEKDAY, weekday()); };
+  date.addEventListener('change', sync);
+  return { el: h('fieldset', { className: 'when' }, h('legend', {}, 'When'), date, time), sync, get: () => (date.value ? +new Date(`${date.value}T${time.value || '09:00'}`) : null) };
+}
+
+// Pace, when the race says how far it is. Two different distances in the text means we don't know, so say nothing.
+const far = (text) => { const m = text.match(/(\d+(?:\.\d+)?)\s*(km|k|miles?|mi)\b/i); return m && Number(m[1]) * (/^m/i.test(m[2]) ? 1.609344 : 1); };
+export function pace(race, ms) {
+  if (race.type !== 'run' || ms == null) return null;
+  const a = far(race.name), b = far(race.details), km = a || b;
+  if (!km || (a && b && Math.abs(a - b) > 0.15)) return null;
+  const miles = /^en-(US|GB)|^en$/.test(navigator.language), unit = miles ? 'mi' : 'km';
+  return `${clock(ms / (miles ? km / 1.609344 : km))} /${unit}`;
+}

@@ -8,6 +8,8 @@ const HOUR = 3_600_000, MAX_GUESTS = 150, MAX_POSTS = 300;
 export const COVERS = ['field', 'tug', 'picnic', 'run', 'fitness', 'relay', 'park', 'gym', 'finish', 'crew', 'win'];
 const TONES = ['bib', 'coral', 'mint', 'sky', 'pink'], KINDS = ['field', 'run', 'fitness', 'relay', 'other'];
 export const TEAMS = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange'];
+// So walkers know they won't be alone.
+const RUN_GROUPS = ['Walk', 'Run/walk', 'Easy run', 'Racing it'];
 const awake = (mins) => mins >= 420 && mins < 1320;
 const points = (teams) => (teams > 2 ? [3, 2, 1] : [3, 1]);
 const lines = (v, max, label, n) => {
@@ -149,7 +151,7 @@ export function makeEvents({ db, q, limit, now, push, openRace, site }) {
     const hostKey = token(), key = token();
     db.exec('BEGIN');
     try {
-      const e = insert({ ...o, host_hash: hash(hostKey), kind: b.kind, tz, teams, legs, games: b.kind === 'field' ? gameList(b.games) : [] });
+      const e = insert({ ...o, host_hash: hash(hostKey), kind: b.kind, tz, teams, legs, groups: b.kind === 'run' ? RUN_GROUPS : [], games: b.kind === 'field' ? gameList(b.games) : [] });
       const id = addGuest(e, { name: who, keys: hash(key), rsvp: 'yes', host: 1 });
       db.exec('COMMIT');
       return { code: e.code, hostKey, me: { id, key } };
