@@ -78,6 +78,14 @@ test('a reading every 3 seconds is within 1.5%', () => within(1.5, 5000, (seed) 
 test('no speed from the phone: straight 5K within 2%', () => within(2, 5000, (seed) => gps(straight(5000), { seed, doppler: false })));
 test('no speed from the phone: track 5K within 3%', () => within(3, 5000, (seed) => gps(track(5000), { seed, doppler: false })));
 test('a phone that reports 0 for "don’t know" still counts', () => within(3, 5000, (seed) => gps(straight(5000), { seed, doppler: 'zero' })));
+test('a phone whose speed swings between nothing and right still counts', () => {
+  // Seen on a simulated Android phone, which counted 200 m of a 340 m run.
+  const swinging = (path: Spot[], seed: number) =>
+    gps(path, { seed }).map((f, i) => ({ ...f, speed: path[i].v * Math.max(0.1, (1 + Math.cos((i * 2 * Math.PI) / 11)) / 2) }));
+  within(3, 5000, (seed) => swinging(straight(5000), seed));
+  within(4, 5000, (seed) => swinging(track(5000), seed));
+  within(6, 400, (seed) => swinging(straight(400, 3.5), seed));
+});
 test('a slow walk without speed is within 5%', () => within(5, 2000, (seed) => gps(straight(2000, 1.2), { seed, doppler: false })));
 
 test('standing still for ten minutes adds almost nothing', () => {

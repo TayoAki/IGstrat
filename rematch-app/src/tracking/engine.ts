@@ -36,7 +36,9 @@ export type EngineState = {
   filter: Filter | null;
   last: (LatLon & { at: number; speed: number }) | null;
   /** Smoothed positions from the last few seconds, to tell standing still from moving. */
-  recent: (LatLon & { at: number })[];
+  recent: (LatLon & { at: number; meters?: number })[];
+  /** When the phone's speed last disagreed with the map. */
+  doubtAt?: number;
   misses: number;
 };
 
@@ -52,6 +54,10 @@ const MIN_SPEED = 0.4; // m/s; below this is standing still
 const SLOWEST_GUESS = 0.8; // m/s; without a measured speed, slower than this could be wobble
 const GAP = 20; // seconds without a usable reading before we stop trusting the filter
 const WINDOW = 10; // seconds of history used to decide whether you're moving
+const SHORT = 0.7; // counting under this share of the straight line means the phone's speed is wrong
+const ERROR = 3; // ...and short by more than this many times the GPS error, or it's only wobble
+const LONG = 30; // seconds of history for that comparison
+const DOUBT = 600; // seconds to go by the map after that
 const PUSH = 1.2; // m/s²; how hard a runner is assumed to turn, speed up or slow down
 
 export const newEngine = (): EngineState => ({
@@ -111,26 +117,40 @@ export function step(state: EngineState, fix: Fix): Step {
     v: v - kv * c,
   };
   const here = fromLocal(next.origin, next.x, next.y);
-  const recent = [...state.recent.filter((r) => fix.at - r.at <= WINDOW * 1000), { ...here, at: fix.at }];
+  const history = [...state.recent.filter((r) => fix.at - r.at <= LONG * 1000), { ...here, at: fix.at, meters: state.meters }];
+
+  const recent = history.filter((r) => fix.at - r.at <= WINDOW * 1000);
 
   // Did we actually go anywhere lately? Wobble circles a point; running leaves it.
   const span = (fix.at - recent[0].at) / 1000;
   const pace = metersBetween(recent[0], here) / Math.max(span, 1);
+  const doubted = state.doubtAt != null && fix.at - state.doubtAt < DOUBT * 1000;
 
   let speed: number;
-  if (measured != null && !(measured === 0 && span >= 4 && pace > 1)) {
+  if (measured != null && !doubted && !(measured === 0 && span >= 4 && pace > 1)) {
     speed = measured;
   } else {
-    // No speed from the phone (Android reports that as 0). Work it out from the map instead:
+    // No speed from the phone (Android reports that as 0), or one we can't trust. Work it out from the map instead:
     // the filter is best at running pace, and distance over the last few seconds at a walk.
     const filtered = Math.hypot(next.vx, next.vy);
     speed = span < 4 ? 0 : pace < SLOWEST_GUESS ? 0 : filtered < 2 ? pace : filtered;
   }
   if (speed < MIN_SPEED || speed > MAX_SPEED) speed = 0;
 
-  const meters = state.meters + ((last.speed + speed) / 2) * dt;
+  let meters = state.meters + ((last.speed + speed) / 2) * dt;
+  let doubtAt = state.doubtAt;
+  // You can't have run less than the straight line between two places. Counting well short of it means
+  // the phone's speed is wrong, so make up the difference and go by the map for a while.
+  const moved = metersBetween(history[0], here);
+  const counted = meters - (history[0].meters ?? state.meters);
+  const possible = moved / Math.max((fix.at - history[0].at) / 1000, 1) <= MAX_SPEED / 1.5;
+  if (measured != null && possible && counted < SHORT * moved && moved - counted > ERROR * accuracy) {
+    meters += moved - counted;
+    doubtAt = fix.at;
+  }
+  history[history.length - 1].meters = meters;
   return {
-    state: { meters, filter: next, last: { ...here, at: fix.at, speed }, recent, misses: 0 },
+    state: { meters, filter: next, last: { ...here, at: fix.at, speed }, recent: history, misses: 0, doubtAt },
     point: { ...here, at: fix.at, altitude: fix.altitude, meters, afterGap: false },
   };
 }
@@ -157,7 +177,7 @@ function startFrom(
       meters,
       filter: { origin: here, x: 0, y: 0, vx: 0, vy: 0, p: accuracy ** 2, c: 0, v: 9 },
       last: { ...here, at: fix.at, speed },
-      recent: [{ ...here, at: fix.at }],
+      recent: [{ ...here, at: fix.at, meters }],
       misses: 0,
     },
     point: { ...here, at: fix.at, altitude: fix.altitude, meters, afterGap },
