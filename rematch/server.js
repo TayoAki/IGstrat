@@ -4,11 +4,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DAY, Problem, code, esc, hash, same, text, token, squadsOf } from './lib.js';
+import { DAY, Problem, code, esc, hash, holds, addKey, same, text, token, squadsOf } from './lib.js';
 import { makeBoards } from './boards.js';
 import { makeClubs } from './clubs.js';
 import { RACES } from './public/races.js';
 import { COVERS, makeEvents, when } from './events.js';
+import { makePeople } from './people.js';
+import { makePages } from './blog.js';
+import { makeDirectory } from './directory.js';
 import { makePush } from './push.js';
 import { makeStreaks } from './streaks.js';
 
@@ -18,7 +21,7 @@ export const MAX_ENTRIES = 200;
 const MAX_LEGS = 24;
 const TYPES = [...Object.keys(RACES), 'custom'];
 
-export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now, contact = 'https://localhost', fetch = globalThis.fetch } = {}) {
+export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now, contact = 'https://localhost', email = '', fetch = globalThis.fetch } = {}) {
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -54,16 +57,19 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     if (hits.size > 5000) for (const [k, v] of hits) if (v.until < t) hits.delete(k);
   }
 
-  const boards = makeBoards({ db, q, limit, now });
+  // Profiles need every table to exist first, so the others reach them through this.
+  let people;
+  const who = { ...Object.fromEntries(['guard', 'faces', 'need', 'link', 'hosts', 'follow'].map((f) => [f, (...a) => people[f](...a)])), unlink: (kind, ref) => q('DELETE FROM links WHERE kind = ? AND ref = ?').run(kind, ref) };
+  const boards = makeBoards({ db, q, limit, now, who });
   const push = makePush({ db, q, now, contact, fetch });
-  const streaks = makeStreaks({ db, q, limit, now, push });
+  const streaks = makeStreaks({ db, q, limit, now, who, push });
 
   const find = (c) => {
     const race = q('SELECT * FROM races WHERE code = ?').get(c);
     if (!race) throw new Problem(404, "We can't find that race. Check the link.");
     return race;
   };
-  const isHost = (race, req) => same(hash(req.headers['x-host-key'] || ''), race.host_hash);
+  const isHost = (race, req) => holds(race.host_hash, req.headers['x-host-key']);
   const needHost = (race, req) => {
     if (!isHost(race, req)) throw new Problem(403, 'Only the host can do that.');
   };
@@ -74,19 +80,23 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   };
 
   // One racer can use a few browsers (a chat app's, then their own), so an entry can hold several keys.
-  const owns = (e, key) => (e.key_hash || '').split(',').some((k) => k && same(hash(key || ''), k));
+  const owns = (e, key) => holds(e.key_hash, key);
   const settle = (race) => {
     if (!q('SELECT 1 FROM entries WHERE race_id = ? AND finish_ms IS NULL AND dnf = 0').get(race.id)) {
       q("UPDATE races SET status = 'done' WHERE id = ? AND status = 'running'").run(race.id);
     }
   };
 
-  function addEntry(race, name, device, claim = false) {
+  // With a request, this is someone adding themselves, so the racer goes on their account.
+  function addEntry(race, name, device, req, claim = false, trusted = false) {
+    if (req) who.need(req);
     const known = device && q('SELECT * FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name);
     // Names the host typed in are free to pick up. Anyone else's needs a "yes, that's me".
     if (known && (claim || !known.key_hash)) {
-      const key = token(), keys = [...(known.key_hash || '').split(',').filter(Boolean), hash(key)].slice(-5);
-      q('UPDATE entries SET key_hash = ?, device = COALESCE(device, ?) WHERE id = ?').run(keys.join(','), device, known.id);
+      if (!trusted) who.guard('race', known.id, req);
+      const key = token();
+      q('UPDATE entries SET key_hash = ?, device = COALESCE(device, ?) WHERE id = ?').run(addKey(known.key_hash, key), device, known.id);
+      if (req) who.link('race', known.id, race.code, req);
       return { id: known.id, key };
     }
     const { n, bib } = q('SELECT COUNT(*) n, COALESCE(MAX(bib), 0) bib FROM entries WHERE race_id = ?').get(race.id);
@@ -97,6 +107,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     const key = device ? token() : null;
     const r = q('INSERT INTO entries (race_id, bib, name, key_hash, device, created) VALUES (?,?,?,?,?,?)')
       .run(race.id, bib + 1, name, key && hash(key), device, now());
+    if (req) who.link('race', Number(r.lastInsertRowid), race.code, req);
     return { id: Number(r.lastInsertRowid), key };
   }
 
@@ -114,6 +125,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
 
   function createRace(b, req) {
+    who.need(req);
     limit(req, 'create', 30, 3_600_000);
     const name = text(b.name, 60, 'a race name');
     const details = text(b.details, 300, 'the details', false);
@@ -140,7 +152,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       q(`INSERT INTO races (code, host_hash, host_device, name, type, details, place, starts, legs, squads, score, parent, created)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(c, hash(hostKey), device, name, b.type, details, place, starts, JSON.stringify(legs), JSON.stringify(squads), score, parent?.code ?? null, now());
-      const entry = b.racing === false ? null : onSquad(find(c), addEntry(find(c), hostName, device), b.squad);
+      const entry = b.racing === false ? null : onSquad(find(c), addEntry(find(c), hostName, device, req), b.squad);
+      who.hosts('race', c, req);
       if (parent) q('UPDATE races SET next_code = ? WHERE id = ?').run(c, parent.id);
       db.exec('COMMIT');
       return { code: c, hostKey, entry };
@@ -164,7 +177,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     join(race, b, req) {
       limit(req, 'join', 400, 600_000);
       if (race.status === 'done') throw new Problem(409, 'This race is over.');
-      return onSquad(race, addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), b.claim === true), b.squad);
+      return onSquad(race, addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), req, b.claim === true), b.squad);
     },
     add(race, b, req) {
       needHost(race, req);
@@ -254,7 +267,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return {
       racesCreated: q('SELECT COUNT(*) n FROM races').get().n, racesRun: real.length,
       groups: groups.size, groupsRepeatedIn30Days: repeat, guests: guests.length, guestsWhoHosted: became,
-      ...boards.stats(), ...streaks.stats(), ...events.stats(), ...clubs.stats(),
+      ...boards.stats(), ...streaks.stats(), ...events.stats(), ...clubs.stats(), ...people.stats(), ...directory.stats(),
     };
   }
 
@@ -277,16 +290,18 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       }
     },
     // Hands a guest their own racer, so their phone can time them.
-    claim(c, name, device) {
+    claim(c, name, device, req) {
       const race = find(c), known = q('SELECT * FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name);
-      return known && (!known.key_hash || known.device === device) ? addEntry(race, name, device, true) : null;
+      return known && (!known.key_hash || known.device === device) ? addEntry(race, name, device, req, true, true) : null;
     },
   };
-  const events = makeEvents({ db, q, limit, now, push, races, maxRacers: MAX_ENTRIES, site: contact }), clubs = makeClubs({ db, q, limit, now, events });
+  const events = makeEvents({ db, q, limit, now, who, push, races, maxRacers: MAX_ENTRIES, site: contact }), clubs = makeClubs({ db, q, limit, now, who, events });
+  people = makePeople({ db, q, limit, now });
+  const directory = makeDirectory({ q, db, limit, now, who });
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'consent.js', 'find.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'profile.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
@@ -297,11 +312,15 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const page = (title, description, image = 'crew', app = '') => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
     .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg?v=2`).replace('/app.webmanifest', `${app}/app.webmanifest`);
 
-  async function body(req) {
+  const pages = makePages({ site: contact, contact: email });
+  // Only pages meant for everyone may show up in search.
+  const listed = (...a) => page(...a).replace('<meta name="robots" content="noindex">', '');
+
+  async function body(req, max = 8192) {
     let s = '';
     for await (const chunk of req) {
       s += chunk;
-      if (s.length > 8192) throw new Problem(413, 'That is too much text.');
+      if (s.length > max) throw new Problem(413, 'That is too much text.');
     }
     try {
       const b = s ? JSON.parse(s) : {};
@@ -321,7 +340,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     };
     const json = (status, o) => send(status, JSON.stringify(o), 'application/json');
     try {
-      const path = new URL(req.url, 'http://x').pathname;
+      const { pathname: path, searchParams } = new URL(req.url, 'http://x');
       const get = req.method === 'GET' || req.method === 'HEAD';
       if (path === '/health') return json(200, { ok: true });
       if (path === '/api/stats' && get) {
@@ -348,6 +367,23 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
         const b = await body(req), made = streaks.actions[sm[2]](streaks.find(sm[1]), b, req);
         return json(200, sm[2] === 'delete' ? {} : { made, streak: streaks.view(streaks.find(sm[1]), req) });
       }
+      if (path === '/api/find' && get) { limit(req, 'find', 120, 60_000); return json(200, directory.list(searchParams)); }
+      if (path === '/api/report' && req.method === 'POST') return json(200, directory.report(await body(req), req));
+      const am = path.match(/^\/api\/admin\/(list|emails|block)$/);
+      if (am && (am[1] === 'block' ? req.method === 'POST' : get)) {
+        limit(req, 'stats', 30, 60_000);
+        if (!adminKey || !same(hash(req.headers['x-admin-key'] || ''), hash(adminKey))) throw new Problem(403, 'Wrong key.');
+        if (am[1] === 'emails') return send(200, directory.admin.emails(), 'text/csv; charset=utf-8');
+        if (am[1] === 'block') directory.admin.block(await body(req));
+        return json(200, { listings: directory.admin.list() });
+      }
+      const pm = path.match(/^\/api\/me\/([a-z]+)$/);
+      if (pm && Object.hasOwn(people.actions, pm[1]) && req.method === 'POST') {
+        limit(req, 'write', 300, 60_000);
+        return json(200, people.actions[pm[1]](await body(req, pm[1] === 'edit' ? 90_000 : 16_384), req));
+      }
+      const pv = path.match(/^\/api\/people\/([a-z0-9]{8})$/);
+      if (pv && get) return json(200, people.view(pv[1]));
       const xm = path.match(/^\/api\/(events|clubs)(?:\/([a-z0-9]{8})(?:\/([a-z]+))?)?$/);
       if (xm) {
         const [, kind, c, verb] = xm, it = kind === 'events' ? events : clubs;
@@ -370,6 +406,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       if (path.startsWith('/api/')) throw new Problem(404, 'Not found.');
       if (!get) throw new Problem(405, 'Not allowed.');
       if (files.has(path) && path !== '/index.html') return send(200, files.get(path).body, files.get(path).type);
+      const face = path.match(/^\/face\/([a-z0-9]{8})\.jpg$/), img = face && people.photo(face[1]);
+      if (img) return send(200, img, 'image/jpeg');
       const r = path.match(/^\/r\/([a-z0-9]{8})$/);
       const race = r && q('SELECT * FROM races WHERE code = ?').get(r[1]);
       if (race) return send(200, page(race.name, race.status === 'done' ? 'See the results.' : 'You’re invited. Tap to join the race.'), TYPE['.html']);
@@ -390,12 +428,16 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
         return send(200, ep[1] === 'e' ? page(row.name, row.status === 'cancelled' ? 'This one is cancelled.' : `You’re invited. ${when(row.starts, row.tz)}. Tap to RSVP.`, row.cover, `/e/${ep[2]}`)
           : page(row.name, 'Join the run club. Every pace is welcome.', 'run', `/c/${ep[2]}`), TYPE['.html']);
       }
+      if (pages.get(path)) return send(200, pages.get(path), TYPE['.html']);
+      if (path === '/robots.txt') return send(200, pages.robots(), 'text/plain; charset=utf-8');
+      if (path === '/sitemap.xml') return send(200, pages.sitemap(), 'application/xml');
+      if (path === '/find') return send(200, listed('Find a race or run club', 'Public races, field days and run clubs, open to anyone.', 'xc'), TYPE['.html']);
       if (path === '/plan') return send(200, page('Plan something', 'Send an invite, see who’s in, and race on the day.', 'field'), TYPE['.html']);
       if (path === '/club') return send(200, page('Start a run club', 'One link. A run every week, set up for you.', 'run'), TYPE['.html']);
       if (path === '/streak') return send(200, page('Group streak', 'A daily list, a streak each, and friends who notice.'), TYPE['.html']);
-      if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app, no accounts.'), TYPE['.html']);
-      const known = ['/', '/new', '/stats'].includes(path);
-      return send(known ? 200 : 404, page('Rematch', 'Turn your friends into a race. No app, no accounts.'), TYPE['.html']);
+      if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app to install.'), TYPE['.html']);
+      const known = ['/', '/new', '/stats', '/me'].includes(path);
+      return send(known ? 200 : 404, (path === '/' ? listed : page)('Rematch', 'Plan a 5K, a cross country meet, a field day or a run club. One link, no app to install.'), TYPE['.html']);
     } catch (e) {
       if (!(e instanceof Problem)) console.error(e);
       if (!res.headersSent) json(e.status || 500, { error: e instanceof Problem ? e.message : 'Something broke on our side. Try again.' });
@@ -414,7 +456,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const site = process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN && `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`) || undefined;
   const server = createApp({
-    contact: site,
+    contact: site, email: process.env.CONTACT_EMAIL,
     file: join(dir, 'rematch.db'), adminKey: process.env.ADMIN_KEY, trustProxy: process.env.TRUST_PROXY === '1',
   }).listen(port, () => console.log(`Rematch is on http://localhost:${port}`));
   const clock = setInterval(() => { try { server.sweep(); } catch (e) { console.error(e); } }, 60_000);

@@ -2,6 +2,7 @@ import {
   action, api, app, ask, avatar, busy, claimHost, clock, closeSheets, copy, device, field, forget, go, h, hero, icon, moment, ordinal, photo, qr,
   remember, scene, shareLink, sheet, stats, store, swap, tabs, toast,
 } from './ui.js';
+import { account } from './profile.js';
 
 const KINDS = { time: 'Fastest time', reps: 'Most reps', metres: 'Furthest distance (m)' };
 export const show = (kind, v) => (kind === 'time' ? clock(v * 1000) : kind === 'metres' ? `${v.toLocaleString()} m` : `${v.toLocaleString()} reps`);
@@ -10,14 +11,16 @@ const dayName = (day) => new Date(`${day}T12:00:00`).toLocaleDateString([], { we
 export function createBoardPage() {
   const name = h('input', { required: true, maxLength: 60, placeholder: 'Southside Gym', autocomplete: 'organization' });
   let kit = 'gym';
+  const acc = account();
   swap([
     hero('crew', { title: 'A new challenge on the wall every day.', sub: 'For gyms, run clubs, offices or a group chat. Members scan a code, do the challenge and post their score.' }),
     h('form', { className: 'stack', onsubmit: busy(async () => {
+      await acc.ready();
       const res = await api('/boards', { body: { name: name.value, kit, device, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       store.set(`board:${res.code}`, { hostKey: res.hostKey });
       go(`/b/${res.code}`);
     }) },
-    field('Gym or group name', name),
+    field('Gym or group name', name), ...acc.els,
     h('fieldset', { className: 'pills two' }, h('legend', {}, 'What do you have?'),
       [['gym', 'Full gym'], ['none', 'No equipment']].map(([k, label]) => h('label', {},
         h('input', { type: 'radio', name: 'kit', value: k, checked: k === kit, onchange: () => { kit = k; } }), h('span', {}, label)))),
@@ -87,8 +90,9 @@ export function boardPage(code, tv, missing) {
 
   function postSheet() {
     const me = saved().member, { today } = board, input = scoreInputs(today);
-    const name = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
+    const name = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' }), acc = me ? { els: [], ready: async () => {} } : account(name);
     sheet(today.title, h('form', { className: 'stack', onsubmit: busy(async () => {
+      await acc.ready();
       if (!me) store.set('name', name.value.trim());
       try { await act('score', me ? { ...me, ...input.read() } : { name: name.value, ...input.read() }); } catch (e) {
         // The coach removed or unlinked this person, so let them add their name again.
@@ -101,7 +105,7 @@ export function boardPage(code, tv, missing) {
         moment({ image: 'win', top: board.name, title: 'You’re in first!', detail: `Best ${best.scaled ? 'scaled ' : ''}score of ${group.length} so far today. Can anyone beat it?`, button: 'See the leaderboard' },
           h('div', { className: 'winner' }, h('strong', {}, show(board.today.kind, best.value))));
       } else toast('Score posted.');
-    }) }, ...input.el, !me && field('Your name', name, 'A first name or nickname is enough. Anyone with the link can see it.'), h('button', { className: 'primary' }, 'Post my score')));
+    }) }, ...input.el, !me && field('Your name', name, 'A first name or nickname is enough. Anyone with the link can see it.'), ...acc.els, h('button', { className: 'primary' }, 'Post my score')));
   }
   function otherSheet() {
     const name = h('input', { required: true, maxLength: 30, autocomplete: 'off' }), input = scoreInputs(board.today);

@@ -6,6 +6,8 @@ import { boardPage, createBoardPage, show } from './board.js';
 import { createStreakPage, streakPage } from './streak.js';
 import { clubPage, createClubPage } from './club.js';
 import { eventPage, planPage } from './event.js';
+import { account, legal, mePage, signedIn, sync } from './profile.js';
+import { findPage } from './find.js';
 
 import { COURSES, coursesFor } from './courses.js';
 import { RACES, teamScores } from './races.js';
@@ -62,11 +64,12 @@ function homePage() {
     h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [...['run', 'xc', 'walk'].map((k) => [k, RACES[k].label, RACES[k].note]), ['field', 'Field day', 'Teams and silly games'], ...['trail', 'track', 'mud', 'tri', 'fitness', 'relay'].map((k) => [k, RACES[k].label, RACES[k].note]), ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
       h('a', { className: 'card tall', href: `/plan?type=${k}`, onclick: to(`/plan?type=${k}`) }, photo(k === 'other' ? 'picnic' : k), h('strong', {}, label), h('span', {}, note)))),
       h('div', { className: 'rows' }, action('timer', 'Race right now', () => go('/new'), 'Skip the invite and go straight to the start line'))),
+    h('section', {}, h('h2', {}, 'Join one near you'), h('a', { className: 'card short', href: '/find', onclick: to('/find') }, photo('xc'), h('strong', {}, 'Find a race or club'), h('span', {}, 'Public races and run clubs, open to anyone.'))),
     h('section', {}, h('h2', {}, 'Run clubs'), h('a', { className: 'card short', href: '/club', onclick: to('/club') }, photo('run'), h('strong', {}, 'Start a run club'), h('span', {}, 'A run every week, members, messages and awards. Free in beta.'))),
     h('section', {}, h('h2', {}, 'Keep a streak together'), h('a', { className: 'card coachcard', href: '/streak', onclick: to('/streak') }, coach('happy'), h('strong', {}, 'Group streak'), h('span', {}, '75 days, 30 days or your own. Friends notice if you skip.'))),
     h('section', {}, h('h2', {}, 'For gyms and groups'), h('a', { className: 'card short', href: '/challenge', onclick: to('/challenge') }, photo('crew'),
       h('strong', {}, 'Daily challenge board'), h('span', {}, 'One QR code. A new challenge every day.'))),
-    tabs('home'),
+    legal(), tabs('home'),
   ], false);
   // Show what this phone remembers straight away, then refresh it.
   Promise.allSettled(fresh.slice(0, 8).map(async ({ path }) => {
@@ -90,7 +93,8 @@ function createPage(from) {
   const starts = whenField(+saturday, { name });
   const hostName = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
   const hostLabel = h('span', {}, 'Your name');
-  const racing = h('input', { type: 'checkbox', checked: true, onchange: () => { hostName.required = racing.checked; hostField.hidden = !racing.checked; } });
+  const own = account(), host = account(hostName), accountBox = h('div', { className: 'stack' }), whoBox = () => accountBox.replaceChildren(...(racing.checked && type !== 'relay' ? host : own).els);
+  const racing = h('input', { type: 'checkbox', checked: true, onchange: () => { hostName.required = racing.checked; hostField.hidden = !racing.checked; whoBox(); } });
   const hostField = h('label', { className: 'field' }, hostLabel, hostName, h('small', {}, 'A first name or nickname is enough. Anyone with the link can see it.'));
   const legs = h('textarea', { rows: 8, value: (from?.legs || []).join('\n') }), squads = squadFields(from?.squads, from?.score), squadBox = h('div', { className: 'stack' }, ...squads.els);
   const preview = h('div');
@@ -119,10 +123,12 @@ function createPage(from) {
     type = t;
     if (!from) starts.sync();
     hostLabel.textContent = t === 'relay' ? 'Your team name' : 'Your name';
+    whoBox();
     paint();
   };
   setType(type);
   const submit = busy(async () => {
+    await (racing.checked && type !== 'relay' ? host : own).ready();
     const res = await api('/races', {
       hostKey: from?.hostKey,
       body: {
@@ -143,7 +149,7 @@ function createPage(from) {
     lengthField,
     squadBox,
     starts.el,
-    hostField,
+    hostField, accountBox,
     more,
     h('button', { className: 'primary' }, from ? 'Create the rematch' : 'Create the race'),
     h('p', { className: 'fine' }, 'Made for small private groups, up to 200 racers. Check your park’s rules, stay off roads with traffic, and race at your own risk.'));
@@ -252,7 +258,7 @@ function racePage(raceCode) {
   const showQr = () => sheet('Scan to join', qr(link, 'QR code for this race'), h('button', { onclick: share }, icon('share'), 'Share the link instead'));
 
   const steps = (joined) => h('ol', { className: 'steps' }, [
-    !joined && ['Add your name', 'You get a race number. No app, no account.'],
+    !joined && ['Add your name', 'You get a race number. No app to install.'],
     ['Open this page at the start', 'It counts down out loud on everyone’s phone at once.'],
     race.legs.length ? ['Tap Done after each part', 'It tells you what’s next. The last tap is your finish.'] : ['Tap “I’ve finished” at the line', team() ? 'One tap when your last runner is in.' : 'No signal? Tap anyway. Your time is saved.'],
   ].filter(Boolean).map(([a, b]) => h('li', {}, h('span', {}, a, h('small', {}, b)))));
@@ -271,9 +277,9 @@ function racePage(raceCode) {
     accept(res.race, sent);
   }
   const joinForm = (button) => {
-    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: team() ? '' : store.get('name') || '', 'data-keep': 'join' }), pick = squadPick();
-    return h('form', { className: 'panel stack', onsubmit: busy(() => join(input.value, undefined, pick ? pick.value : undefined)) },
-      field(team() ? 'Your team name' : 'Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), pick && field('Your team', pick), h('button', { className: 'primary' }, button));
+    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: team() ? '' : store.get('name') || '', 'data-keep': 'join' }), pick = squadPick(), acc = account(team() ? null : input);
+    return h('form', { className: 'panel stack', onsubmit: busy(async () => { await acc.ready(); await join(input.value, undefined, pick ? pick.value : undefined); }) },
+      field(team() ? 'Your team name' : 'Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), pick && field('Your team', pick), ...acc.els, h('button', { className: 'primary' }, button));
   };
 
   function lobby() {
@@ -468,7 +474,7 @@ function racePage(raceCode) {
       squadTable(),
       h('section', {}, h('h2', {}, 'Leaderboard'), board(list, me)),
       me?.splits.length > 0 && splitTable(me),
-      h('div', { className: 'rows' }, race.host && action('settings-2', 'Host settings', hostTools), !race.host && action('plus', 'Host your own race', () => go('/new'))),
+      h('div', { className: 'rows' }, me?.ms != null && action('user', 'See all my races', () => go('/me'), 'Your times are saved to your account'), race.host && action('settings-2', 'Host settings', hostTools), !race.host && action('plus', 'Host your own race', () => go('/new'))),
       h('div', { className: 'dock' }, h('div', {},
         h('button', { className: race.next || race.host ? '' : 'primary', onclick: busy(() => shareCard(race, list, me)) }, icon('share'), 'Share results'),
         race.next ? h('button', { className: 'primary', onclick: () => go(`/r/${race.next}`) }, 'See the rematch') : race.host && h('button', { className: 'primary', onclick: rematch }, 'Rematch'))),
@@ -549,7 +555,12 @@ function statsPage() {
         row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`),
         row('Streak groups still going in week two', pct(s.streakGroupsAlive, s.streakGroupsTwoWeeksOld), `${s.streakGroupsAlive} of ${s.streakGroupsTwoWeeksOld} groups at least two weeks old. ${s.streakPeopleReminded} of ${s.streakPeople} people have reminders on.`),
         row('Invites with 5 or more going', pct(s.eventsWithFiveGoing, s.eventsCreated), `${s.eventsWithFiveGoing} of ${s.eventsCreated} invites.`),
+        row('Accounts', String(s.profiles), `${s.emailsAgreed} agreed to emails. ${s.publicRaces} public races and ${s.publicClubs} public clubs.`),
         row('Run clubs still running after a month', pct(s.clubsAlive, s.clubsMonthOld), `${s.clubsAlive} of ${s.clubsMonthOld} clubs at least four weeks old. ${s.clubsCreated} started in total.`));
+      const list = h('div', { className: 'stack' }), admin = { 'x-admin-key': input.value };
+      const draw = ({ listings }) => list.replaceChildren(h('h2', {}, 'Public listings'), ...listings.map((l) => h('section', { className: 'panel' }, h('a', { href: `/${l.kind === 'club' ? 'c' : 'e'}/${l.code}` }, l.name), h('p', {}, `${l.city}${l.blocked ? ' · Hidden' : ''} · ${plural(l.reports.length, 'report')}`), l.reports.map((r) => h('p', { className: 'fine' }, r.reason)), h('button', { onclick: busy(async () => draw(await api('/admin/block', { headers: admin, body: { kind: l.kind, code: l.code, on: !l.blocked } }))) }, l.blocked ? 'Put it back' : 'Hide it'))));
+      draw(await api('/admin/list', { headers: admin }));
+      out.append(list, h('button', { onclick: busy(async () => { const res = await fetch('/api/admin/emails', { headers: admin }), url = URL.createObjectURL(await res.blob()), a = h('a', { href: url, download: 'rematch-emails.csv' }); if (!res.ok) throw new Error('That didn’t download.'); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }) }, 'Download the email list'));
     }) }, field('Admin key', input), h('button', { className: 'primary' }, 'Show')), out);
 }
 
@@ -577,9 +588,14 @@ function route() {
   else if (b) boardPage(b[1], !!b[2], missing);
   else if (location.pathname === '/challenge') createBoardPage();
   else if (location.pathname === '/stats') statsPage();
+  else if (location.pathname === '/me') mePage();
+  else if (location.pathname === '/find') findPage();
   else if (location.pathname === '/new') createPage();
   else if (location.pathname === '/') homePage();
   else missing('Check the link, or start a new race.');
 }
 addEventListener('popstate', route);
 route();
+// What the app keeps on a phone, said once.
+if (!store.get('notice')) document.body.prepend(h('aside', { id: 'notice', 'aria-label': 'Cookies' }, h('p', {}, 'Rematch saves your sign-in and races on this phone so it works. No ads and no tracking. ', h('a', { href: '/privacy' }, 'Details')), h('button', { onclick: (e) => { store.set('notice', Date.now()); e.target.closest('aside').remove(); } }, 'OK')));
+sync(true).then(() => { if (signedIn() && location.pathname === '/') route(); });

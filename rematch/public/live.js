@@ -1,4 +1,5 @@
 // What invite and club pages share: staying up to date, knowing who you are, the page's color, and reminders.
+import { codeButton } from './profile.js';
 import { api, app, busy, claimHost, coach, field, forget, h, icon, pic, remember, store, swap, toast } from './ui.js';
 import { pushState, subscription, turnOn } from './remind.js';
 
@@ -88,7 +89,7 @@ export function livePage({ owner, letter, kind, code, missing, draw, every = 12_
     const say = (head, ...rest) => h('section', { className: 'panel remind' }, coach('happy'), h('div', { className: 'stack' }, h('h2', {}, head), ...rest));
     if (s === 'off') return say(title, h('p', {}, words), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on messages'));
     if (s === 'install') return say(title, h('p', {}, 'iPhones only allow it from the Home Screen:'), h('ol', { className: 'steps' },
-      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and enter the same name'].map((t) => h('li', {}, h('span', {}, t)))));
+      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton());
     return say('No messages here', h('p', {}, s === 'blocked' ? 'Allow notifications for this site in your phone or browser settings, then come back.' : 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'));
   };
   app.replaceChildren(h('p', { className: 'empty' }, 'Loading…'));

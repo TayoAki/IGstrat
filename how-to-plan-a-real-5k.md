@@ -286,7 +286,7 @@ Checked against the Rematch code on December 22, 2026.
 | Permits, insurance, police | 🟡 | On the checklist with due dates | You still have to arrange them |
 | Money | ❌ | | No payments, shirts, refunds or budget |
 | Minors | ❌ | | No age question or parent's consent |
-| Privacy | 🟡 | First name only, no accounts | No privacy policy. Anyone with the link sees names |
+| Privacy | 🟡 | Privacy page. Email, phone and emergency contacts stay hidden from guests | No lawyer has checked it. Anyone with a private link sees names |
 
 ## Built since the first check
 

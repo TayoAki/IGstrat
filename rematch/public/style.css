@@ -364,4 +364,37 @@ a.primary { color: var(--onbib); background: var(--bib); }
 .safety dl { display: grid; gap: 12px; margin: 0; }
 .safety dt { color: var(--soft); font-size: 14px; }
 .safety dd { margin: 0; font-weight: 600; font-size: 18px; overflow-wrap: anywhere; }
-.mini.quiet { background: var(--raise, #262a28); color: inherit; }
+.mini.quiet { background: var(--raised); color: inherit; }
+
+/* Profiles */
+img.avatar { object-fit: cover; }
+.facebtn { position: relative; flex: none; padding: 0; min-height: 0; background: none; border-radius: 50%; }
+.facebtn::after { content: ''; position: absolute; inset: -4px; }
+.you { display: flex; gap: 18px; align-items: center; padding-top: 28px; }
+.you h1 { overflow-wrap: anywhere; }
+.you .avatar, .who .avatar { width: 92px; height: 92px; font-size: 38px; }
+.you .pencil { position: absolute; right: -4px; bottom: -4px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--bib); color: var(--onbib); }
+.you .pencil .icon { width: 17px; height: 17px; }
+.who { display: flex; gap: 16px; align-items: center; }
+.tabs a { flex: 0 1 140px; min-width: 0; }
+
+/* Notice, links at the bottom, directory */
+#notice { width: min(100%, 540px); margin: 0 auto; display: flex; gap: 14px; align-items: center; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--raised); font-size: 14px; }
+#notice button { flex: none; min-height: 44px; padding: 6px 18px; background: var(--bib); color: var(--onbib); }
+body.racing #notice, body.tv #notice { display: none; }
+.legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 22px; }
+.legal a { display: inline-flex; justify-content: center; min-width: 44px; align-items: center; min-height: 44px; }
+
+/* Pages to read */
+.read { gap: 18px; width: min(100%, 680px); }
+.read h1 { margin-top: 8px; } .read h2 { margin-top: 10px; }
+.read article { display: grid; gap: 14px; }
+.read ul { padding-left: 20px; display: grid; gap: 8px; }
+.read a:not(.card, .button, .mark) { color: var(--bib); }
+.read table { width: 100%; border-collapse: collapse; } .read th, .read td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+.readnav { display: flex; gap: 20px; align-items: center; padding-top: calc(14px + env(safe-area-inset-top)); }
+.readnav a { min-height: 44px; display: inline-flex; align-items: center; } .readnav .mark { margin-right: auto; text-decoration: none; }
+.read .cover { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 18px; }
+.read .button { display: grid; place-items: center; min-height: 54px; border-radius: 14px; background: var(--bib); color: var(--onbib); font-weight: 700; text-decoration: none; }
+.fine a, #notice a { color: var(--bib); }
+#notice a { display: inline-block; padding: 10px 6px; margin: -10px -6px; }

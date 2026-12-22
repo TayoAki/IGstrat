@@ -3,6 +3,7 @@ import {
   action, api, app, ask, avatar, busy, claimHost, closeSheets, coach, copy, field, forget, go, h, hero, icon, link as to, moment, qr,
   remember, shareLink, sheet, stats, store, swap, tabs, toast,
 } from './ui.js';
+import { account, codeButton } from './profile.js';
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const pad = (n) => String(n).padStart(2, '0');
@@ -39,7 +40,8 @@ export function createStreakPage() {
   }
   const more = h('details', { className: 'more', open: false }, h('summary', {}, icon('settings-2'), h('span', {}, 'Customize', h('small', {}, 'The list, length, start day and missed days'))),
     h('div', { className: 'stack' }, field('Daily list', tasks, 'One per line, up to 10. It locks once someone ticks something.'), field('How many days', days), field('Start', start), field('If someone misses a day', rule), field('Group name', name)));
-  const form = h('form', { className: 'stack', onsubmit: busy(async () => {
+  const acc = account(who), form = h('form', { className: 'stack', onsubmit: busy(async () => {
+    await acc.ready();
     const res = await api('/streaks', { body: { name: name.value, hostName: who.value, days: Number(days.value), start: start.value, tasks: lines(), rule: rule.value, tz: tz() } });
     store.set('name', who.value.trim());
     store.set(`streak:${res.code}`, { hostKey: res.hostKey, member: res.member });
@@ -47,7 +49,7 @@ export function createStreakPage() {
   }) },
   h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'Which challenge?'), Object.entries(PLANS).map(([k, p]) => h('label', {},
     h('input', { type: 'radio', name: 'plan', value: k, checked: k === plan, onchange: () => { pick(k); more.open = k === 'own'; } }), h('span', {}, p.label)))),
-  h('section', {}, h('h2', {}, 'Every day'), list), field('Your name', who, 'A first name or nickname is enough. Anyone with the link can see it.'), more,
+  h('section', {}, h('h2', {}, 'Every day'), list), field('Your name', who, 'A first name or nickname is enough. Anyone with the link can see it.'), ...acc.els, more,
   h('button', { className: 'primary' }, 'Create the group'), note);
   form.addEventListener('invalid', (e) => { if (more.contains(e.target)) more.open = true; }, true);
   pick(plan);
@@ -129,13 +131,14 @@ export function streakPage(code, missing) {
       h('button', { className: 'primary', onclick: busy(async () => { await act('join', { id: undefined, key: undefined, name: m.name, claim: true, tz: tz() }); closeSheets(); }) }, 'Yes, that’s me'), h('button', { onclick: closeSheets }, 'No'));
   }
   function joinForm() {
-    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '', 'data-keep': 'join' });
+    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '', 'data-keep': 'join' }), acc = account(input);
     return h('form', { className: 'panel stack', onsubmit: busy(async () => {
+      await acc.ready();
       const known = group.members.find((m) => m.name.toLowerCase() === input.value.trim().toLowerCase());
       if (known) return joinSheet(known);
       await act('join', { name: input.value, tz: tz() });
       store.set('name', input.value.trim());
-    }) }, field('Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), h('button', { className: 'primary' }, 'I’m in'));
+    }) }, field('Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), ...acc.els, h('button', { className: 'primary' }, 'I’m in'));
   }
   const NUDGES = [['wave', 'Friendly', 'is waving at you'], ['watch', 'Impatient', 'is tapping their foot'], ['drama', 'Dramatic', 'has started pacing']];
   const nudgeSheet = (m) => () => (m.reachable
@@ -176,7 +179,7 @@ export function streakPage(code, missing) {
     const head = (title, ...rest) => h('section', { className: 'panel remind' }, coach('watch'), h('div', { className: 'stack' }, h('h2', {}, title), ...rest));
     if (s === 'off') return head('Let me remind you', h('p', {}, 'I only check in when you’re not done, and your friends can nudge you.'), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on reminders'));
     if (s === 'install') return head('Want reminders?', h('p', {}, 'iPhones only allow them from the Home Screen:'), h('ol', { className: 'steps' },
-      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and tap your name'].map((t) => h('li', {}, h('span', {}, t)))));
+      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton());
     if (s === 'blocked') return head('Reminders are blocked', h('p', {}, 'Allow notifications for this site in your phone or browser settings, then come back.'));
     return head('No reminders here', h('p', {}, 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'));
   }

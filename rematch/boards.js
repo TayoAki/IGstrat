@@ -1,5 +1,5 @@
 // Daily challenge boards: one permanent link per gym or group, a new challenge every day.
-import { DAY, Problem, code, hash, same, text, token } from './lib.js';
+import { DAY, Problem, code, hash, holds, text, token } from './lib.js';
 import { POOLS } from './challenges.js';
 
 const MAX_MEMBERS = 500;
@@ -7,7 +7,7 @@ const RANGE = { time: [10, 14_400], reps: [1, 5000], metres: [1, 50_000] };
 const ORDER = (kind) => `s.scaled, s.value ${kind === 'time' ? 'ASC' : 'DESC'}, s.at`;
 const shift = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
 
-export function makeBoards({ db, q, limit, now }) {
+export function makeBoards({ db, q, limit, now, who: people }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS boards (
       id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, host_hash TEXT NOT NULL,
@@ -31,7 +31,7 @@ export function makeBoards({ db, q, limit, now }) {
     if (!b) throw new Problem(404, "We can't find that board. Check the link.");
     return b;
   };
-  const isHost = (board, req) => same(hash(req.headers['x-host-key'] || ''), board.host_hash);
+  const isHost = (board, req) => holds(board.host_hash, req.headers['x-host-key']);
   const needHost = (board, req) => { if (!isHost(board, req)) throw new Problem(403, 'Only the coach can do that.'); };
   const today = (board) => new Intl.DateTimeFormat('en-CA', { timeZone: board.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now());
 
@@ -65,12 +65,14 @@ export function makeBoards({ db, q, limit, now }) {
   }
 
   function create(b, req) {
+    people.need(req);
     limit(req, 'create', 30, 3_600_000);
     const name = text(b.name, 60, 'a name');
     if (!Object.hasOwn(POOLS, b.kit)) throw new Problem(400, 'Pick what equipment you have.');
     try { new Intl.DateTimeFormat('en', { timeZone: text(b.tz, 60, 'a time zone') }); } catch { throw new Problem(400, 'That time zone is not valid.'); }
     const c = code(), hostKey = token();
     q('INSERT INTO boards (code, host_hash, name, kit, tz, created) VALUES (?,?,?,?,?,?)').run(c, hash(hostKey), name, b.kit, b.tz, now());
+    people.hosts('board', c, req);
     return { code: c, hostKey };
   }
 
@@ -79,7 +81,7 @@ export function makeBoards({ db, q, limit, now }) {
     if (!m) throw new Problem(404, 'That person is no longer on this board. Add your name again.');
     return m;
   };
-  const owns = (m, key) => !!m.key_hash && same(hash(key || ''), m.key_hash);
+  const owns = (m, key) => holds(m.key_hash, key);
 
   // Who is this score for? Returns a new key when a phone joins the board.
   function who(board, b, req) {
@@ -90,14 +92,16 @@ export function makeBoards({ db, q, limit, now }) {
       if (!owns(m, b.key)) throw new Problem(403, 'This phone is no longer linked to that name. Add your name again.');
       return { id: m.id };
     }
+    if (!coach) people.need(req);
     const name = text(b.name, 30, 'a name');
     const known = q('SELECT * FROM members WHERE board_id = ? AND lower(name) = lower(?)').get(board.id, name);
     if (known && coach) return { id: known.id };
     if (known?.key_hash) throw new Problem(409, 'That name is taken. Add an initial, or ask your coach to unlink your old phone.');
     const key = coach ? null : token();
-    if (known) { q('UPDATE members SET key_hash = ? WHERE id = ?').run(hash(key), known.id); return { id: known.id, key }; }
+    if (known) { q('UPDATE members SET key_hash = ? WHERE id = ?').run(hash(key), known.id); people.link('board', known.id, board.code, req); return { id: known.id, key }; }
     if (q('SELECT COUNT(*) n FROM members WHERE board_id = ?').get(board.id).n >= MAX_MEMBERS) throw new Problem(409, `This board is full (${MAX_MEMBERS} max).`);
     const r = q('INSERT INTO members (board_id, name, key_hash) VALUES (?,?,?)').run(board.id, name, key && hash(key));
+    if (!coach) people.link('board', Number(r.lastInsertRowid), board.code, req);
     return { id: Number(r.lastInsertRowid), key };
   }
 
@@ -133,7 +137,9 @@ export function makeBoards({ db, q, limit, now }) {
     },
     unlink(board, b, req) {
       needHost(board, req);
-      q('UPDATE members SET key_hash = NULL WHERE id = ?').run(memberOf(board, b.id).id);
+      const m = memberOf(board, b.id);
+      q('UPDATE members SET key_hash = NULL WHERE id = ?').run(m.id);
+      people.unlink('board', m.id);
     },
     remove(board, b, req) {
       needHost(board, req);

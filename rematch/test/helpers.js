@@ -28,8 +28,10 @@ export async function setup(t, start = Date.UTC(2027, 0, 9, 9)) {
   });
   await new Promise((r) => server.listen(0, r));
   t.after(() => { server.close(); server.closeAllConnections(); });
+  // Every call comes from someone with an account, unless a test sends its own x-person.
+  const made = await (await fetch(`http://localhost:${server.address().port}/api/me/create`, { method: 'POST', body: JSON.stringify({ name: 'Tester', email: 't@example.com', tz: 'UTC' }) })).json(), person = { 'x-person': `${made.me.id}.${made.me.key}` };
   const call = async (path, body, headers = {}) => {
-    const res = await fetch(`http://localhost:${server.address().port}/api${path}`, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers });
+    const res = await fetch(`http://localhost:${server.address().port}/api${path}`, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { ...person, ...headers } });
     await server.settled();
     return { status: res.status, ...(await res.json()) };
   };

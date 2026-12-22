@@ -1,6 +1,8 @@
 import { SIZES } from './checklist.js';
 import { COURSES, coursesFor } from './courses.js';
 import { RACES, isRace } from './races.js';
+import { account, face } from './profile.js';
+import { publishSheet, reportSheet } from './find.js';
 import { chosen, coverPicker, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import {
   action, api, ask, avatar, busy, closeSheets, copy, countdown, device, field, go, h, hero, icon, link as to, moment, ordinal, qr, sameName, shareLink, sheet, squadFields, store, swap, tabs, toast, when, whenField,
@@ -56,14 +58,15 @@ export function planPage() {
     squadBox.hidden = k !== 'xc';
     draw();
   };
-  const form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
+  const acc = account(who), form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
+    await acc.ready();
     const res = await api('/events', { body: { ...f.read(form), kind: type, hostName: who.value, tz: tz(), teams: Number(teams.value), games: type === 'field' ? readGames(games) : [], legs: COURSES[length.value]?.legs ?? [], ...(type === 'xc' && squads.get()) } });
     store.set('name', who.value.trim());
     store.set(`event:${res.code}`, { hostKey: res.hostKey, me: res.me });
     go(`/e/${res.code}`);
   }) },
   h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you planning?'), ORDER.map((k) => [k, TYPES[k]]).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === type, onchange: () => pick(k) }), h('span', {}, t.label)))),
-  ...f.main, nameField(who), fieldDay, course, squadBox,
+  ...f.main, nameField(who), ...acc.els, fieldDay, course, squadBox,
   h('details', { className: 'more' }, h('summary', {}, icon('settings-2'), h('span', {}, 'Make it yours', h('small', {}, 'Photo, color, details, games and limits'))), h('div', { className: 'stack' }, gamesField, ...f.more)),
   h('button', { className: 'primary' }, 'Make the invite'), h('p', { className: 'fine' }, 'Check your park’s rules before you invite a crowd. Everyone takes part at their own risk.')));
   pick(type);
@@ -82,15 +85,26 @@ export function eventPage(code, missing) {
   const rsvp = (answer) => busy(async () => {
     const me = ev().me;
     if (!me) return nameSheet(answer);
+    if (answer === 'yes' && ev().public && !me.sos && !ev().host) return riskSheet(me);
     await act('rsvp', { rsvp: answer, plus: me.plus, pace: me.pace });
   });
+  // Public races ask for someone to call and a plain "I know the risks".
+  function risk() {
+    const sosName = h('input', { required: true, maxLength: 40, autocomplete: 'off' }), sosPhone = h('input', { type: 'tel', required: true, maxLength: 20, autocomplete: 'off' }), box = h('input', { type: 'checkbox', required: true });
+    return { els: [field('Emergency contact', sosName, 'Only the host sees this.'), field('Their phone number', sosPhone), h('label', { className: 'check' }, box, h('span', {}, 'I know the risks', h('small', {}, 'Running and racing can cause injury or worse. I’m well enough to take part, I’ll follow the host’s instructions, and I’m joining by choice.')))], read: () => ({ sosName: sosName.value, sosPhone: sosPhone.value, risk: box.checked }) };
+  }
+  function riskSheet(me) {
+    const r = risk();
+    sheet('Before you join', h('form', { className: 'stack', onsubmit: busy(async () => { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: me.pace, ...r.read() }); closeSheets(); toast('You’re in. See you there!'); }) }, ...r.els, h('button', { className: 'primary' }, 'Count me in')));
+  }
   function nameSheet(answer) {
     const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '' });
     const pace = ev().groups.length > 0 && h('select', {}, h('option', { value: '' }, 'Not sure yet'), ev().groups.map((g) => h('option', { value: g }, g)));
+    const acc = account(input), r = ev().public && answer === 'yes' && risk();
     const send = async (claim) => {
-      try { await it.enter('rsvp', { name: input.value, rsvp: answer, pace: pace ? pace.value : null, claim }); } catch (e) {
-        const known = ev().guests.some((g) => g.name.toLowerCase() === input.value.trim().toLowerCase());
-        if (claim || e.status !== 409 || !known) throw e;
+      await acc.ready();
+      try { await it.enter('rsvp', { name: input.value, rsvp: answer, pace: pace ? pace.value : null, claim, ...(r && r.read()) }); } catch (e) {
+        if (claim || e.status !== 409 || !/already on the list/.test(e.message)) throw e;
         return sheet(`${input.value.trim()} is already on the list. Is that you?`, h('p', {}, 'Say yes if you answered from another browser or phone.'),
           h('button', { className: 'primary', onclick: busy(() => send(true)) }, 'Yes, that’s me'), h('button', { onclick: (e) => e.currentTarget.closest('dialog').close() }, 'No, use another name'));
       }
@@ -98,7 +112,7 @@ export function eventPage(code, missing) {
       closeSheets();
       if (answer === 'yes') toast('You’re in. See you there!');
     };
-    sheet(answer === 'yes' ? 'You’re going!' : answer === 'maybe' ? 'Maybe is fine' : 'Next time', h('form', { className: 'stack', onsubmit: busy(() => send(false)) }, nameField(input), pace && field(groupAsk(ev().kind), pace), h('button', { className: 'primary' }, 'Send my answer')));
+    sheet(answer === 'yes' ? 'You’re going!' : answer === 'maybe' ? 'Maybe is fine' : 'Next time', h('form', { className: 'stack', onsubmit: busy(() => send(false)) }, nameField(input), ...acc.els, pace && field(groupAsk(ev().kind), pace), ...(r ? r.els : []), h('button', { className: 'primary' }, 'Send my answer')));
   }
   const setGuests = (n) => busy(() => act('rsvp', { rsvp: 'yes', plus: n, pace: ev().me.pace }));
 
@@ -137,7 +151,7 @@ export function eventPage(code, missing) {
 
   // ---------- People ----------
   const swatch = (g) => g.team != null && h('i', { className: `swatch t${g.team}`, role: 'img', 'aria-label': `${ev().teams[g.team].name} team` });
-  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, avatar(g.name), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host) && h('small', {}, [g.host && 'Host', g.plus > 0 && (g.names.some(Boolean) ? `Bringing ${g.names.filter(Boolean).join(', ')}${g.plus > g.names.filter(Boolean).length ? ` + ${g.plus - g.names.filter(Boolean).length}` : ''}` : `Bringing ${g.plus}`), g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
+  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, face(g), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host || g.sos) && h('small', {}, [g.sos && `Call ${g.sos.name} ${g.sos.phone}`, g.host && 'Host', g.plus > 0 && (g.names.some(Boolean) ? `Bringing ${g.names.filter(Boolean).join(', ')}${g.plus > g.names.filter(Boolean).length ? ` + ${g.plus - g.names.filter(Boolean).length}` : ''}` : `Bringing ${g.plus}`), g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
     ev().host && !g.host && h('button', { className: 'round', 'aria-label': `Remove ${g.name}`, onclick: ask(`Remove ${g.name} from the list?`, () => act('remove', { guest: g.id }), 'Remove') }, icon('x')));
   const guestSheet = () => sheet('Guest list', ...Object.entries(ANSWERS).map(([k, [, label]]) => [label, ev().guests.filter((g) => g.rsvp === k)]).filter(([, list]) => list.length).map(([label, list]) => h('section', {}, h('h2', {}, `${label} ${list.reduce((n, g) => n + 1 + g.plus, 0)}`), h('ul', { className: 'rows' }, list.map(line)))));
 
@@ -224,8 +238,8 @@ export function eventPage(code, missing) {
     if (e.status === 'done' && me && !e.host && !it.saved().cheered && !document.querySelector('dialog')) queueMicrotask(celebrate);
     const race = isRace(e.kind) && !off;
     return [
-      hero(e.cover, { title: e.name, top: e.club ? e.club.name : TYPES[e.kind].label, back: e.club ? `/c/${e.club.code}` : '/' }, h('p', { className: 'chip' }, off ? 'Cancelled' : over() ? 'That was fun' : countdown(e.starts))),
-      h('div', { className: 'facts' }, h('p', {}, icon('calendar'), when(e.starts)),
+      hero(e.cover, { title: e.name, top: e.club ? e.club.name : TYPES[e.kind].label, back: e.club ? `/c/${e.club.code}` : '/' }, e.public && h('p', { className: 'chip' }, `Public · ${e.city}`), h('p', { className: 'chip' }, off ? 'Cancelled' : over() ? 'That was fun' : countdown(e.starts))),
+      h('div', { className: 'facts' }, h('p', {}, icon('calendar'), when(e.starts, e.tz)),
         e.place ? h('a', { href: `https://maps.google.com/?q=${encodeURIComponent(e.place)}`, target: '_blank', rel: 'noopener' }, icon('map-pin'), e.place) : e.hidden && h('p', {}, icon('map-pin'), 'RSVP to see the address'), e.by && h('p', {}, icon('users'), `Hosted by ${e.by}`)),
       !off && !over() && h('section', {}, h('div', { className: 'rsvp', role: 'group', 'aria-label': 'Are you going?' }, Object.entries(ANSWERS).map(([k, [face, label]]) => h('button', { 'aria-pressed': String(me?.rsvp === k), onclick: rsvp(k) }, h('i', { 'aria-hidden': 'true' }, face), label))),
         e.cap && h('p', { className: 'fine' }, e.going >= e.cap ? 'It’s full. “Maybe” tells the host you’re keen.' : `${plural(e.cap - e.going, 'spot')} left`),
@@ -236,7 +250,7 @@ export function eventPage(code, missing) {
       e.race && h('a', { className: 'button primary', href: `/r/${e.race.code}`, onclick: (x) => { x.preventDefault(); busy(() => toRace(e.race.code))(x); } }, icon('timer'), e.race.status === 'done' ? 'See the results' : 'Go to the start line'),
       safetyCard(e),
       e.host && !e.club && !off && !over() && checklist(e),
-      h('section', {}, h('h2', {}, 'Who’s coming'), yes.length ? h('button', { className: 'faces', onclick: guestSheet, 'aria-label': 'See the guest list' }, yes.slice(0, 6).map((g) => avatar(g.name)), h('b', {}, `${e.going} going${maybe ? ` · ${maybe} maybe` : ''}`)) : h('p', {}, 'Nobody yet. Go first.'),
+      h('section', {}, h('h2', {}, 'Who’s coming'), !e.inside ? h('p', {}, `${e.going} going. You’ll see who when you join.`) : yes.length ? h('button', { className: 'faces', onclick: guestSheet, 'aria-label': 'See the guest list' }, yes.slice(0, 6).map((g) => avatar(g.name, g.face)), h('b', {}, `${e.going} going${maybe ? ` · ${maybe} maybe` : ''}`)) : h('p', {}, 'Nobody yet. Go first.'),
         yes.some((g) => g.pace) && h('p', { className: 'fine' }, e.groups.map((p) => [p, yes.filter((g) => g.pace === p).length]).filter(([, n]) => n).map(([p, n]) => `${p}: ${n}`).join(' · '))),
       e.details && h('p', { style: 'white-space:pre-line' }, e.details),
       e.kind === 'field' && fieldDay(),
@@ -244,7 +258,7 @@ export function eventPage(code, missing) {
       me && me.rsvp !== 'no' && !off && !over() && !e.club && it.reminders('Want a heads-up?', 'I’ll tell you if the plan changes, and remind you the night before.'),
       chat(),
       h('div', { className: 'rows' }, !e.host && h('button', { className: 'action', onclick: () => go('/plan') }, icon('plus'), h('span', {}, 'Plan your own'), icon('chevron-right')),
-        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
+        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && !e.club && !over() && action('map-pin', e.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'event', act, data: ev(), onSafety: safetySheet }), e.public ? `Listed under ${e.city}` : 'Let anyone find it and join'), e.public && !e.host && action('x', 'Report this listing', reportSheet('event', code)), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
         me && !e.guests.find((g) => g.id === me.id)?.host && action('x', 'Take me off the list', ask('Remove your name and messages?', async () => { await act('remove'); }, 'Remove me')), me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off'))),
       (e.host || me) && !off && !over() && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: inviteSheet }, icon('share'), 'Invite people'))),
     ].flat();

@@ -1,5 +1,5 @@
 // Group streaks: the same short daily list for everyone, a streak each, and reminders that know when to stop.
-import { DAY, Problem, code, hash, isDay, local, same, text, token, zone } from './lib.js';
+import { DAY, Problem, code, hash, holds, addKey, isDay, local, text, token, zone } from './lib.js';
 import { checkSubscription } from './push.js';
 import * as words from './words.js';
 
@@ -33,7 +33,7 @@ export function standing({ days, rule }, start, done, today, mins) {
   return out;
 }
 
-export function makeStreaks({ db, q, limit, now, push }) {
+export function makeStreaks({ db, q, limit, now, who, push }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS streaks (
       id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, host_hash TEXT NOT NULL, name TEXT NOT NULL,
@@ -59,9 +59,9 @@ export function makeStreaks({ db, q, limit, now, push }) {
     if (!g) throw new Problem(404, 'We can’t find that group. Check the link.');
     return g;
   };
-  const isHost = (g, req) => same(hash(req.headers['x-host-key'] || ''), g.host_hash);
+  const isHost = (g, req) => holds(g.host_hash, req.headers['x-host-key']);
   const needHost = (g, req) => { if (!isHost(g, req)) throw new Problem(403, 'Only the person who set this up can do that.'); };
-  const owns = (m, key) => m.keys.split(',').some((k) => same(hash(key || ''), k));
+  const owns = (m, key) => holds(m.keys, key);
   const memberOf = (g, id) => {
     const m = q('SELECT * FROM streakers WHERE id = ? AND streak_id = ?').get(Number(id) || 0, g.id);
     if (!m) throw new Problem(404, 'That person is no longer in this group.');
@@ -162,8 +162,9 @@ export function makeStreaks({ db, q, limit, now, push }) {
     return { id: Number(r.lastInsertRowid), key };
   }
   function create(b, req) {
+    who.need(req);
     limit(req, 'create', 30, 3_600_000);
-    const name = text(b.name, 60, 'a group name'), who = text(b.hostName, 30, 'your name'), tz = zone(b.tz), tasks = list(b.tasks), days = Number(b.days);
+    const name = text(b.name, 60, 'a group name'), hostName = text(b.hostName, 30, 'your name'), tz = zone(b.tz), tasks = list(b.tasks), days = Number(b.days);
     if (!Number.isInteger(days) || days < 3 || days > 365) throw new Problem(400, 'Pick between 3 and 365 days.');
     if (!['restart', 'continue'].includes(b.rule)) throw new Problem(400, 'Pick what happens when someone misses a day.');
     const { today } = local(tz, now());
@@ -172,7 +173,9 @@ export function makeStreaks({ db, q, limit, now, push }) {
     db.exec('BEGIN');
     try {
       q('INSERT INTO streaks (code, host_hash, name, days, start, tasks, rule, created) VALUES (?,?,?,?,?,?,?,?)').run(c, hash(hostKey), name, days, b.start, JSON.stringify(tasks), b.rule, now());
-      const member = addPerson(find(c), who, tz);
+      const member = addPerson(find(c), hostName, tz);
+      who.link('streak', member.id, c, req);
+      who.hosts('streak', c, req);
       db.exec('COMMIT');
       return { code: c, hostKey, member };
     } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -180,13 +183,16 @@ export function makeStreaks({ db, q, limit, now, push }) {
 
   const actions = {
     join(g, b, req) {
-      limit(req, 'join', 60, 600_000);
+      limit(req, 'join', 400, 600_000);
+      who.need(req);
       const name = text(b.name, 30, 'your name'), tz = zone(b.tz);
       const known = q('SELECT * FROM streakers WHERE streak_id = ? AND lower(name) = lower(?)').get(g.id, name);
-      if (!known) return addPerson(g, name, tz);
+      if (!known) { const made = addPerson(g, name, tz); who.link('streak', made.id, g.code, req); return made; }
       if (b.claim !== true) throw new Problem(409, 'That name is already in this group.');
+      who.guard('streak', known.id, req);
       const key = token();
-      q('UPDATE streakers SET keys = ? WHERE id = ?').run([...known.keys.split(','), hash(key)].slice(-6).join(','), known.id);
+      q('UPDATE streakers SET keys = ? WHERE id = ?').run(addKey(known.keys, key), known.id);
+      who.link('streak', known.id, g.code, req);
       return { id: known.id, key };
     },
     tick(g, b) {

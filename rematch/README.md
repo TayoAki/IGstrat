@@ -1,6 +1,6 @@
 # Rematch (test version)
 
-Five things, with no accounts, no app download and no npm packages:
+No app download and no npm packages. Anyone who makes or joins something gives a name and an email, and that becomes their account:
 
 - **Race together:** a 5K, relay, fitness race or your own. Share a link, start on a synced countdown, tap to finish, share the results, set up a rematch. Fitness races are timed station by station: full (8 x 1 km and 8 stations), half, a no-equipment park version, or your own list.
 - **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
@@ -75,3 +75,11 @@ A person is counted by browser, so someone who switches phones or clears their d
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
 
 Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach Rewind pictures in `public/img` are AI-generated; the people in them are not real. When a photo changes, raise the `?v=` number in `ui.js` (`pic`) and `server.js` (link previews), because phones keep photos for a week.
+
+## Accounts, the directory and the blog
+
+- `people.js`: accounts. Name and email are required, phone is optional. Sign-in is by passkey or a one-time code; there are no passwords. Passkeys are tied to the web address, so choose it before launch.
+- `public/consent.js`: the email wording. In US time zones, signing up is the yes. Everywhere else it's a tick box that starts empty. The words, date and choice are saved with each account.
+- `directory.js`: public races and clubs at `/find`. Three reports from different people hide a listing. `/stats` shows reports, hides or restores listings, and downloads the emails of people who agreed. No email is sent from here.
+- `blog.js`: the blog, privacy page, terms, `robots.txt` and `sitemap.xml`. Add an article to `POSTS`.
+- Set `CONTACT_EMAIL` to show a contact address on the privacy and terms pages.

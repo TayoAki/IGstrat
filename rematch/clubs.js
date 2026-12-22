@@ -1,5 +1,5 @@
 // Run clubs: one permanent page. Each week's run is made for you as an invite, and turning up is counted.
-import { DAY, Problem, code, hash, local, same, text, token, zone } from './lib.js';
+import { DAY, Problem, code, hash, holds, addKey, local, text, token, zone } from './lib.js';
 import { LEADER, when } from './events.js';
 
 const HOUR = 3_600_000;
@@ -23,7 +23,7 @@ export function nextSlot(tz, weekday, time, after) {
   throw new Error('no slot');
 }
 
-export function makeClubs({ db, q, limit, now, events }) {
+export function makeClubs({ db, q, limit, now, who, events }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS clubs (
       id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, host_hash TEXT NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL, place TEXT NOT NULL,
@@ -37,6 +37,7 @@ export function makeClubs({ db, q, limit, now, events }) {
     CREATE INDEX IF NOT EXISTS awards_club ON awards(club_id);
     CREATE INDEX IF NOT EXISTS clubbers_club ON clubbers(club_id);
   `);
+  for (const [column, type] of [['public', 'INTEGER NOT NULL DEFAULT 0'], ['blocked', 'INTEGER NOT NULL DEFAULT 0'], ['city', "TEXT NOT NULL DEFAULT ''"]]) if (!q('PRAGMA table_info(clubs)').all().some((c) => c.name === column)) db.exec(`ALTER TABLE clubs ADD COLUMN ${column} ${type}`);
   const read = (c) => ({ ...c, groups: JSON.parse(c.groups) });
   const find = (c) => {
     const club = q('SELECT * FROM clubs WHERE code = ?').get(c);
@@ -44,10 +45,10 @@ export function makeClubs({ db, q, limit, now, events }) {
     return read(club);
   };
   const needHost = (c, req) => { if (!isHost(c, req)) throw new Problem(403, 'Only the club leader can do that.'); };
-  const owns = (m, key) => m.keys.split(',').some((k) => same(hash(key || ''), k));
+  const owns = (m, key) => holds(m.keys, key);
   // host: 1 = started the club, 2 = co-leader. Co-leaders use their own member key.
   function isHost(c, req) {
-    if (same(hash(req.headers['x-host-key'] || ''), c.host_hash)) return true;
+    if (holds(c.host_hash, req.headers['x-host-key'])) return true;
     const [id, key] = String(req.headers['x-member'] || '').split('.'), m = q('SELECT * FROM clubbers WHERE id = ? AND club_id = ?').get(Number(id) || 0, c.id);
     return !!m && m.host > 0 && owns(m, key);
   }
@@ -94,13 +95,16 @@ export function makeClubs({ db, q, limit, now, events }) {
     const runs = attendance(c), awards = q('SELECT id, member_id member, title, emblem, note, at FROM awards WHERE club_id = ? ORDER BY id DESC').all(c.id), host = isHost(c, req);
     const phones = host && new Set(q("SELECT DISTINCT who FROM psubs WHERE who IN (SELECT 'm' || id FROM clubbers WHERE club_id = ?)").all(c.id).map((s) => s.who));
     const going = q("SELECT id, member_id, name, plus, pace, rsvp, here FROM guests WHERE event_id = ? AND rsvp <> 'no' ORDER BY rsvp DESC, at").all(e.id), my = me && q('SELECT * FROM guests WHERE event_id = ? AND member_id = ?').get(e.id, me.id);
+    // People who found it in the directory see how many are in, not who.
+    const inside = !c.public || host || !!me;
+    const faces = who.faces('club', members.map((m) => m.id));
     return {
-      host, code: c.code, name: c.name, about: c.about, place: c.place, weekday: c.weekday, time: c.time, distance: c.distance, groups: c.groups, tone: c.tone,
-      run: { code: e.code, starts: e.starts, place: e.place, count: going.filter((g) => g.rsvp === 'yes').reduce((n, g) => n + 1 + g.plus, 0), going: going.map((g) => ({ name: g.name, pace: g.pace, rsvp: g.rsvp, plus: g.plus, here: !!g.here })) },
+      host, public: !!c.public, blocked: host && !!c.blocked, city: c.city, count: members.length, code: c.code, name: c.name, about: c.about, place: c.place, weekday: c.weekday, time: c.time, distance: c.distance, groups: c.groups, tone: c.tone,
+      run: { code: e.code, starts: e.starts, place: e.place, count: going.filter((g) => g.rsvp === 'yes').reduce((n, g) => n + 1 + g.plus, 0), going: (inside ? going : []).map((g) => ({ name: g.name, pace: g.pace, rsvp: g.rsvp, plus: g.plus, here: !!g.here })) },
       past: q("SELECT e.code, e.starts, (SELECT COUNT(*) FROM guests g WHERE g.event_id = e.id AND g.here = 1) here FROM events e WHERE e.club_id = ? AND e.status <> 'cancelled' AND e.id <> ? AND e.starts < ? ORDER BY e.starts DESC LIMIT 8").all(c.id, e.id, now()),
       off: q("SELECT starts FROM events WHERE club_id = ? AND status = 'cancelled' AND starts > ? AND starts < ? ORDER BY starts").all(c.id, now(), e.starts).map((x) => x.starts),
-      posts: q('SELECT id, body, at FROM clubposts WHERE club_id = ? ORDER BY id DESC LIMIT 10').all(c.id), awards,
-      members: members.map((m) => ({ id: m.id, name: m.name, pace: m.pace, runs: runs.get(m.id)?.n || 0, host: m.host, badges: BADGES.filter((n) => n <= (runs.get(m.id)?.n || 0)), ...(host && { last: runs.get(m.id)?.last ?? null, joined: m.at, phone: phones.has(`m${m.id}`) }) })),
+      posts: q('SELECT id, body, at FROM clubposts WHERE club_id = ? ORDER BY id DESC LIMIT 10').all(inside ? c.id : 0), awards: inside ? awards : [],
+      members: (inside ? members : []).map((m) => ({ id: m.id, name: m.name, face: faces.get(m.id), pace: m.pace, runs: runs.get(m.id)?.n || 0, host: m.host, badges: BADGES.filter((n) => n <= (runs.get(m.id)?.n || 0)), ...(host && { last: runs.get(m.id)?.last ?? null, joined: m.at, phone: phones.has(`m${m.id}`) }) })),
       ...(host && { limit: MAX_MEMBERS, groupsOf: Object.fromEntries(Object.keys(GROUPS).map((g) => { const list = audience(c, g); return [g, { people: list.length, phones: list.filter((m) => phones.has(`m${m.id}`)).length }]; })) }),
       me: me ? { id: me.id, name: me.name, pace: me.pace, rsvp: my?.rsvp ?? null, plus: my?.plus ?? 0, guest: my?.id ?? null, here: !!my?.here, runs: runs.get(me.id)?.n || 0, next: BADGES.find((n) => n > (runs.get(me.id)?.n || 0)) ?? null } : null,
     };
@@ -121,12 +125,15 @@ export function makeClubs({ db, q, limit, now, events }) {
   }
   function create(b, req) {
     limit(req, 'create', 30, 3_600_000);
-    const o = details(b), who = text(b.hostName, 30, 'your name'), tz = zone(b.tz), c = code(), hostKey = token();
+    who.need(req);
+    const o = details(b), hostName = text(b.hostName, 30, 'your name'), tz = zone(b.tz), c = code(), hostKey = token();
     db.exec('BEGIN');
     try {
       q('INSERT INTO clubs (code, host_hash, name, about, place, weekday, time, tz, distance, groups, tone, created) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(c, hash(hostKey), o.name, o.about, o.place, o.weekday, o.time, tz, o.distance, JSON.stringify(o.groups), o.tone, now());
-      const club = find(c), me = add(club, who, null, 1);
-      events.memberRsvp(next(club), memberOf(club, me.id), { rsvp: 'yes' });
+      const club = find(c), me = add(club, hostName, null, 1);
+      who.link('club', me.id, c, req);
+      who.hosts('club', c, req);
+      events.memberRsvp(next(club), memberOf(club, me.id), { rsvp: 'yes' }, req);
       db.exec('COMMIT');
       return { code: c, hostKey, me };
     } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -136,17 +143,20 @@ export function makeClubs({ db, q, limit, now, events }) {
   const actions = {
     join(c, b, req) {
       limit(req, 'join', 400, 600_000);
+      who.need(req);
       const name = text(b.name, 30, 'your name'), known = q('SELECT * FROM clubbers WHERE club_id = ? AND lower(name) = lower(?)').get(c.id, name);
-      if (!known) return add(c, name, b.pace);
+      if (!known) { const made = add(c, name, b.pace); who.link('club', made.id, c.code, req); return made; }
       if (b.claim !== true) throw new Problem(409, 'That name is already in this club.');
-      const key = token(), keys = [...known.keys.split(','), hash(key)].slice(-6).join(',');
-      q('UPDATE clubbers SET keys = ? WHERE id = ?').run(keys, known.id);
+      who.guard('club', known.id, req);
+      const key = token();
+      q('UPDATE clubbers SET keys = ? WHERE id = ?').run(addKey(known.keys, key), known.id);
+      who.link('club', known.id, c.code, req);
       return { id: known.id, key };
     },
-    rsvp(c, b) {
+    rsvp(c, b, req) {
       const m = mine(c, b), e = next(c);
       if (c.groups.includes(b.pace)) q('UPDATE clubbers SET pace = ? WHERE id = ?').run(b.pace, m.id);
-      return { guest: events.memberRsvp(e, m, b), event: e.code };
+      return { guest: events.memberRsvp(e, m, b, req), event: e.code };
     },
     edit(c, b, req) {
       needHost(c, req);
@@ -156,6 +166,12 @@ export function makeClubs({ db, q, limit, now, events }) {
       // The upcoming run follows the new plan, and anyone going is told.
       q('UPDATE events SET groups = ? WHERE id = ?').run(JSON.stringify(o.groups), e.id);
       events.actions.edit(events.find(e.code), { name: o.name, place: o.place, details: [o.distance, o.about].filter(Boolean).join('. '), tone: o.tone, cover: e.cover, cap: e.cap, starts: moved ? nextSlot(c.tz, o.weekday, o.time, now()) : e.starts }, LEADER);
+    },
+    // Lists the club in the directory.
+    publish(c, b, req) {
+      needHost(c, req);
+      if (b.on !== true) return void q('UPDATE clubs SET public = 0 WHERE id = ?').run(c.id);
+      q('UPDATE clubs SET public = 1, city = ? WHERE id = ?').run(text(b.city, 60, 'the city'), c.id);
     },
     // Skip a week: the run is cancelled and the page moves on to the one after.
     skip(c, b, req) { needHost(c, req); events.actions.cancel(next(c), {}, LEADER); },
@@ -199,7 +215,7 @@ export function makeClubs({ db, q, limit, now, events }) {
       q('DELETE FROM clubbers WHERE id = ?').run(m.id);
     },
     delete(c, b, req) {
-      if (!same(hash(req.headers['x-host-key'] || ''), c.host_hash)) throw new Problem(403, 'Only the person who started the club can delete it.');
+      if (!holds(c.host_hash, req.headers['x-host-key'])) throw new Problem(403, 'Only the person who started the club can delete it.');
       q("DELETE FROM psubs WHERE who IN (SELECT 'm' || id FROM clubbers WHERE club_id = ?)").run(c.id);
       q('DELETE FROM events WHERE club_id = ?').run(c.id);
       q('DELETE FROM clubs WHERE id = ?').run(c.id);

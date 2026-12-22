@@ -5,7 +5,10 @@ import { distance } from './races.js';
 export const app = document.getElementById('app');
 export const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  set(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ }
+    if (/^(race|event|club|streak|board):/.test(k)) dispatchEvent(new Event('kept')); // a signed-in profile saves it too
+  },
   del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
 };
 const rand = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -25,15 +28,17 @@ export function h(tag, props = {}, ...kids) {
 }
 
 export async function api(path, { body, hostKey, headers } = {}) {
+  const p = store.get('person');
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
-      headers: { 'content-type': 'application/json', ...(hostKey && { 'x-host-key': hostKey }), ...headers },
+      headers: { 'content-type': 'application/json', ...(hostKey && { 'x-host-key': hostKey }), ...(p && { 'x-person': `${p.id}.${p.key}` }), ...headers },
       signal: AbortSignal.timeout(10_000),
     });
   } catch { throw Object.assign(new Error('No connection. Check your signal and try again.'), { offline: true }); }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && p) { store.del('person'); store.del('synced'); }
   if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Try again.'), { status: res.status });
   return data;
 }
@@ -53,7 +58,7 @@ export const busy = (fn) => async (e) => {
   const b = e.submitter || e.currentTarget;
   if (b.disabled) return;
   b.disabled = true;
-  try { await fn(e); } catch (err) { toast(err.message); } finally { b.disabled = false; }
+  try { await fn(e); } catch (err) { if (err.status === 401) dispatchEvent(new Event('whoareyou')); else if (/^That name has an account/.test(err.message)) dispatchEvent(new Event('signin')); else toast(err.message); } finally { b.disabled = false; }
 };
 
 export function clock(ms, tenths = false) {
@@ -61,7 +66,8 @@ export function clock(ms, tenths = false) {
   const s = Math.floor(t / 10), hr = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return `${hr ? `${hr}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}${tenths ? `.${t % 10}` : ''}`;
 }
-export const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// With a zone, the time is the one on the clock where it happens, which is what matters if you’re travelling to it.
+export const when = (ms, timeZone) => new Date(ms).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone });
 export const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 export const go = (path) => { history.pushState(null, '', path); dispatchEvent(new Event('popstate')); };
 
@@ -110,7 +116,8 @@ export function hero(image, { top, title, sub, back = '/' }, ...kids) {
     h('h1', {}, title), sub && h('p', { className: 'sub' }, sub), ...kids);
 }
 export const link = (path) => (e) => { e.preventDefault(); go(path); };
-export function avatar(name) {
+export function avatar(name, face) {
+  if (face?.pic) return h('img', { className: 'avatar', src: `/face/${face.code}.jpg?v=${face.pic}`, alt: '', loading: 'lazy' });
   const letters = name.split(' ').filter(Boolean).slice(0, 2).map((w) => [...w][0]).join('').toUpperCase();
   const tone = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 6, 0);
   return h('i', { className: `avatar tone${tone}`, 'aria-hidden': 'true' }, letters);
@@ -164,9 +171,8 @@ export const recent = () => store.get('recent') || [];
 export const forget = (path) => store.set('recent', recent().filter((r) => r.path !== path));
 export const remember = (path, data) => store.set('recent', [{ path, data }, ...recent().filter((r) => r.path !== path)].slice(0, 12));
 export function tabs(current) {
-  const board = recent().find((r) => r.path.startsWith('/b/'))?.path || '/challenge';
   const streak = recent().find((r) => r.path.startsWith('/s/'))?.path || '/streak';
-  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['plan', '/plan', 'calendar', 'Plan'], ['challenge', board, 'trophy', 'Challenge'], ['streak', streak, 'flame', 'Streak']].map(([id, path, i, label]) =>
+  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['find', '/find', 'map-pin', 'Find'], ['plan', '/plan', 'calendar', 'Plan'], ['streak', streak, 'flame', 'Streak'], ['me', '/me', 'user', 'You']].map(([id, path, i, label]) =>
     h('a', { href: path, 'aria-current': id === current && 'page', onclick: link(path) }, icon(i), label)));
 }
 

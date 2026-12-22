@@ -9,8 +9,10 @@ async function setup(t, opts = {}) {
   await new Promise((r) => server.listen(0, r));
   t.after(() => { server.close(); server.closeAllConnections(); });
   const base = `http://localhost:${server.address().port}`;
+  // Every call comes from someone with an account, unless a test sends its own x-person.
+  const made = await (await fetch(`http://localhost:${server.address().port}/api/me/create`, { method: 'POST', body: JSON.stringify({ name: 'Tester', email: 't@example.com', tz: 'UTC' }) })).json(), person = { 'x-person': `${made.me.id}.${made.me.key}` };
   const call = async (path, body, headers = {}) => {
-    const res = await fetch(base + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers });
+    const res = await fetch(base + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { ...person, ...headers } });
     return { status: res.status, ...(await res.json()) };
   };
   const create = (extra = {}, headers) => call('/api/races', { name: 'Park 5K', type: 'run', hostName: 'Ana', device: 'dev-ana', ...extra }, headers);
@@ -122,7 +124,7 @@ test('stats count repeat groups and guests who host', async (t) => {
   await create({ hostName: 'Zed', device: 'dev-Zed' });
   assert.equal((await call('/api/stats')).status, 403);
   const { status, ...s } = await call('/api/stats', null, { 'x-admin-key': 'secret' });
-  assert.deepEqual(s, { racesCreated: 4, racesRun: 3, groups: 2, groupsRepeatedIn30Days: 1, guests: 3, guestsWhoHosted: 1, boardsCreated: 0, boardsTwoWeeksOld: 0, boardsActiveInWeekTwo: 0, streakGroups: 0, streakGroupsTwoWeeksOld: 0, streakGroupsAlive: 0, streakPeople: 0, streakPeopleReminded: 0, eventsCreated: 0, eventsWithFiveGoing: 0, clubsCreated: 0, clubsMonthOld: 0, clubsAlive: 0 });
+  assert.deepEqual(s, { racesCreated: 4, racesRun: 3, groups: 2, groupsRepeatedIn30Days: 1, guests: 3, guestsWhoHosted: 1, boardsCreated: 0, boardsTwoWeeksOld: 0, boardsActiveInWeekTwo: 0, streakGroups: 0, streakGroupsTwoWeeksOld: 0, streakGroupsAlive: 0, streakPeople: 0, streakPeopleReminded: 0, eventsCreated: 0, eventsWithFiveGoing: 0, clubsCreated: 0, clubsMonthOld: 0, clubsAlive: 0, profiles: 1, emailsAgreed: 0, publicRaces: 0, publicClubs: 0 });
 });
 
 test('deleting a race removes it', async (t) => {

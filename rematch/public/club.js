@@ -1,5 +1,7 @@
 import { chosen, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import { action, api, ask, avatar, busy, closeSheets, copy, countdown, field, go, h, hero, icon, link as to, moment, qr, shareLink, sheet, stats, store, swap, tabs, toast, when } from './ui.js';
+import { account } from './profile.js';
+import { publishSheet, reportSheet } from './find.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const nice = (t) => new Date(`2020-01-01T${t}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -22,12 +24,13 @@ function clubFields(c) {
 export function createClubPage() {
   const f = clubFields({ name: '', weekday: 6, time: '08:00', place: '', distance: '5 km', about: 'Every pace is welcome. Nobody gets left behind.', groups: ['Easy', 'Steady', 'Fast', 'Walk'], tone: 'bib' });
   const who = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
-  const form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
+  const acc = account(who), form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
+    await acc.ready();
     const res = await api('/clubs', { body: { ...f.read(form), hostName: who.value, tz: tz() } });
     store.set('name', who.value.trim());
     store.set(`club:${res.code}`, { hostKey: res.hostKey, me: res.me });
     go(`/c/${res.code}`);
-  }) }, ...f.main, nameField(who), h('details', { className: 'more' }, h('summary', {}, icon('settings-2'), h('span', {}, 'Make it yours', h('small', {}, 'Distance, pace groups, color'))), h('div', { className: 'stack' }, ...f.more)),
+  }) }, ...f.main, nameField(who), ...acc.els, h('details', { className: 'more' }, h('summary', {}, icon('settings-2'), h('span', {}, 'Make it yours', h('small', {}, 'Distance, pace groups, color'))), h('div', { className: 'stack' }, ...f.more)),
   h('button', { className: 'primary' }, 'Start the club'), h('p', { className: 'fine' }, 'Free while we’re in beta, up to 500 members. Everyone runs at their own risk.')));
   paint();
   createClubPage.leave = () => { paint(); createClubPage.leave = null; };
@@ -45,16 +48,17 @@ export function clubPage(code, missing) {
   const rsvp = (answer) => busy(async () => { const r = await act('rsvp', { rsvp: answer, plus: club().me.plus, pace: club().me.pace }); linkRun(r.guest); if (answer === 'yes') toast('You’re in. See you there!'); });
   function joinForm() {
     const c = club(), input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '', 'data-keep': 'join' }), pace = c.groups.length > 0 && h('select', {}, h('option', { value: '' }, 'Not sure yet'), c.groups.map((g) => h('option', { value: g }, g)));
-    const join = async (claim) => {
+    const acc = account(input), join = async (claim) => {
+      await acc.ready();
       try { await it.enter('join', { name: input.value, pace: pace ? pace.value : null, claim }); } catch (e) {
-        if (claim || e.status !== 409 || !c.members.some((m) => m.name.toLowerCase() === input.value.trim().toLowerCase())) throw e;
+        if (claim || e.status !== 409 || !/already in/.test(e.message)) throw e;
         return sheet(`${input.value.trim()} is already in the club. Is that you?`, h('p', {}, 'Say yes if you joined from another browser, or just added this to your Home Screen.'), h('button', { className: 'primary', onclick: busy(() => join(true)) }, 'Yes, that’s me'), h('button', { onclick: closeSheets }, 'No, use another name'));
       }
       store.set('name', input.value.trim());
       closeSheets();
       toast(`Welcome to ${club().name}!`);
     };
-    return h('form', { className: 'panel stack', onsubmit: busy(() => join(false)) }, nameField(input), pace && field('Your pace', pace), h('button', { className: 'primary' }, 'Join the club'));
+    return h('form', { className: 'panel stack', onsubmit: busy(() => join(false)) }, nameField(input), ...acc.els, pace && field('Your pace', pace), h('button', { className: 'primary' }, 'Join the club'));
   }
   function nextRun() {
     const c = club(), me = c.me, r = c.run, day = Date.now() > r.starts - 2 * 3_600_000, yes = r.going.filter((g) => g.rsvp === 'yes');
@@ -103,7 +107,7 @@ export function clubPage(code, missing) {
       c.host && m.host !== 1 && h('button', { onclick: ask(m.host ? `Stop ${m.name} helping to lead?` : `Let ${m.name} help lead? They can message everyone, give awards and remove people.`, () => act('lead', { member: m.id, on: !m.host }), m.host ? 'Stop' : 'Make co-leader', false) }, m.host ? 'Remove as co-leader' : 'Make co-leader'),
       c.host && m.host !== 1 && m.id !== c.me?.id && h('button', { className: 'danger', onclick: ask(`Remove ${m.name} and their awards?`, () => act('remove', { member: m.id }), 'Remove') }, 'Remove from the club'));
   }
-  const memberRow = (m, i) => h('li', { className: m.id === club().me?.id ? 'me' : '' }, h('button', { className: 'action', style: 'padding:0;min-height:46px', onclick: () => memberSheet(m) }, avatar(m.name), h('span', {}, m.name, h('small', {}, [m.host === 1 ? 'Leader' : m.host ? 'Co-leader' : null, plural(m.runs, 'run'), club().awards.filter((a) => a.member === m.id).length ? plural(club().awards.filter((a) => a.member === m.id).length, 'award') : null].filter(Boolean).join(' · '))), icon('chevron-right')));
+  const memberRow = (m, i) => h('li', { className: m.id === club().me?.id ? 'me' : '' }, h('button', { className: 'action', style: 'padding:0;min-height:46px', onclick: () => memberSheet(m) }, avatar(m.name, m.face), h('span', {}, m.name, h('small', {}, [m.host === 1 ? 'Leader' : m.host ? 'Co-leader' : null, plural(m.runs, 'run'), club().awards.filter((a) => a.member === m.id).length ? plural(club().awards.filter((a) => a.member === m.id).length, 'award') : null].filter(Boolean).join(' · '))), icon('chevron-right')));
   const ranked = () => [...club().members].sort((a, b) => b.runs - a.runs || a.id - b.id);
   function membersSheet() {
     const list = h('ul', { className: 'rows' }), find = h('input', { type: 'search', placeholder: 'Find someone', 'aria-label': 'Find someone', oninput: () => fill() });
@@ -138,19 +142,19 @@ export function clubPage(code, missing) {
     const me = c.me, mine = me && c.members.find((m) => m.id === me.id), won = me ? c.awards.filter((a) => a.member === me.id) : [], named = new Map(c.members.map((m) => [m.id, m.name]));
     queueMicrotask(cheer);
     return [
-      hero('run', { title: c.name, sub: `${DAYS[c.weekday]}s at ${nice(c.time)} · ${plural(c.members.length, 'member')}`, top: 'Run club' }),
+      hero('run', { title: c.name, sub: `${DAYS[c.weekday]}s at ${nice(c.time)} · ${plural(c.count, 'member')}`, top: c.public ? `Run club · ${c.city}` : 'Run club' }),
       !me && h('p', {}, c.about),
       !me && joinForm(),
       c.posts.length > 0 && h('ul', { className: 'feed' }, c.posts.slice(0, 3).map((p) => h('li', { className: 'loud' }, h('div', {}, h('small', {}, `From the leaders, ${short(p.at)}`), p.body), c.host && h('button', { className: 'round', 'aria-label': 'Delete this message', onclick: ask('Delete this message?', () => act('unpost', { post: p.id }), 'Delete') }, icon('x'))))),
       nextRun(),
       me && it.reminders('Never miss a run', 'I’ll pass on messages from your club and check if you’re in the night before.'),
       c.host && h('section', {}, h('h2', {}, 'Lead the club'), h('div', { className: 'rows' }, action('send', 'Send a message', blastSheet, `Everyone, or just who you pick. ${plural(c.groupsOf.all.phones, 'phone')} can get them`), action('medal', 'Members and awards', membersSheet, 'Tap someone to give an award or a role'),
-        action('calendar', 'Skip the next run', ask(`Cancel ${when(c.run.starts)}? Everyone who answered gets a message.`, () => act('skip'), 'Skip it')), action('pencil', 'Change the club', editSheet, 'Day, time, place and pace groups'), action('settings-2', 'Club settings', settings))),
+        action('calendar', 'Skip the next run', ask(`Cancel ${when(c.run.starts)}? Everyone who answered gets a message.`, () => act('skip'), 'Skip it')), action('pencil', 'Change the club', editSheet, 'Day, time, place and pace groups'), action('map-pin', c.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'club', act, data: club() }), c.public ? `Listed under ${c.city}` : 'Let anyone find it and join'), action('settings-2', 'Club settings', settings))),
       mine && h('section', {}, h('h2', {}, `Your badges: ${plural(me.runs, 'run')}`), h('div', { className: 'badges' }, won.map(prize), mine.badges.toReversed().map((n) => badge(n)), me.next && badge(me.next, false)), h('p', { className: 'fine' }, 'Check in at each run to count it.')),
       c.awards.length > 0 && h('section', {}, h('h2', {}, 'Latest awards'), h('ul', { className: 'rows' }, c.awards.slice(0, 4).map((a) => h('li', {}, h('i', { className: 'emblem' }, icon(a.emblem)), h('span', {}, a.title, h('small', {}, `${named.get(a.member)}${a.note ? `: ${a.note}` : ''}`)))))),
-      h('section', {}, h('h2', {}, 'Members'), h('ul', { className: 'rows' }, ranked().slice(0, 8).map(memberRow)), c.members.length > 8 && h('button', { onclick: membersSheet }, `See all ${c.members.length}`)),
+      (me || !c.public || c.host) && h('section', {}, h('h2', {}, 'Members'), h('ul', { className: 'rows' }, ranked().slice(0, 8).map(memberRow)), c.members.length > 8 && h('button', { onclick: membersSheet }, `See all ${c.members.length}`)),
       c.past.length > 0 && h('section', {}, h('h2', {}, 'Past runs'), h('ul', { className: 'rows' }, c.past.map((p) => h('li', {}, h('span', {}, short(p.starts)), h('b', {}, `${p.here} ran`))))),
-      h('div', { className: 'rows' }, me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off')), me && mine.host !== 1 && action('x', 'Leave the club', ask('Leave and lose your badges and awards?', () => act('remove'), 'Leave')), action('plus', 'Start your own club', () => go('/club'))),
+      h('div', { className: 'rows' }, me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off')), me && mine.host !== 1 && action('x', 'Leave the club', ask('Leave and lose your badges and awards?', () => act('remove'), 'Leave')), c.public && !c.host && action('x', 'Report this listing', reportSheet('club', code)), action('plus', 'Start your own club', () => go('/club'))),
       me && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: () => sheet('Invite runners', qr(link, 'QR code for this club'), h('button', { className: 'primary', onclick: share }, icon('share'), 'Share the link')) }, icon('share'), 'Invite runners'))),
     ];
   }

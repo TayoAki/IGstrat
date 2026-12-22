@@ -6,6 +6,9 @@ export const hash = (s) => createHash('sha256').update(String(s)).digest('hex');
 export const token = () => randomBytes(18).toString('base64url');
 export const code = () => [...randomBytes(8)].map((b) => ALPHABET[b % ALPHABET.length]).join('');
 export const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// People and hosts can use several phones, so one name can hold several keys. The first one is never pushed out.
+export const holds = (list, key) => (list || '').split(',').some((k) => k && same(hash(key || ''), k));
+export const addKey = (list, key) => { const [first, ...rest] = [...(list || '').split(',').filter(Boolean), hash(key)]; return [first, ...rest.slice(-11)].join(','); };
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export class Problem extends Error {
@@ -26,6 +29,17 @@ export function squadsOf(b) {
   if (squads.length > 20) throw new Problem(400, 'Keep it to 20 teams or fewer.');
   if (!Number.isInteger(score) || score < 2 || score > 7) throw new Problem(400, 'Between 2 and 7 runners can score for a team.');
   return { squads, score };
+}
+
+export function phoneNumber(v, label, required = false) {
+  const t = text(v, 20, label, required);
+  if (t && !/^\+?[\d ()./-]{2,20}$/.test(t)) throw new Problem(400, `Check ${label}.`);
+  return t;
+}
+export function emailAddress(v) {
+  const t = text(v, 254, 'your email').toLowerCase();
+  if (!/^[^\s@,;"<>]+@[^\s@,;"<>]+\.[^\s@,;"<>.]{2,}$/.test(t)) throw new Problem(400, 'Check your email address.');
+  return t;
 }
 
 // ---------- Days and time zones ----------
