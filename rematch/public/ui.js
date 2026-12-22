@@ -112,6 +112,47 @@ export function avatar(name) {
   const tone = [...name].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 6, 0);
   return h('i', { className: `avatar tone${tone}`, 'aria-hidden': 'true' }, letters);
 }
+export const bib = (n, name) => h('i', { className: name ? 'bib big' : 'bib', 'aria-label': `Bib ${n}` }, h('b', {}, n), name && h('span', {}, name));
+
+// The right photo for a station or challenge, from the words in it.
+const SCENES = [[/sled pull|rope/i, 'pull'], [/sled/i, 'fitness'], [/ski/i, 'ski'], [/wall ball/i, 'gym'], [/burpee|jump/i, 'burpee'], [/carry|kettlebell/i, 'carry'], [/lunge|squat|sandbag/i, 'lunge'], [/\brow/i, 'row'], [/\brun/i, 'run']];
+export const scene = (words, other) => SCENES.find(([test]) => test.test(words))?.[1] || other;
+
+// ---------- Sound and vibration. Browsers only allow sound after a tap. ----------
+let audio;
+addEventListener('pointerdown', () => {
+  try { audio ??= new AudioContext(); audio.resume(); } catch { /* no sound on this device */ }
+}, { capture: true });
+export const soundReady = () => audio?.state === 'running';
+export function beep(notes) {
+  if (!soundReady()) return;
+  let at = audio.currentTime;
+  for (const [hz, seconds] of notes) {
+    const tone = audio.createOscillator(), vol = audio.createGain();
+    tone.type = 'square';
+    tone.frequency.value = hz;
+    vol.gain.setValueAtTime(0.25, at);
+    vol.gain.exponentialRampToValueAtTime(0.001, at + seconds);
+    tone.connect(vol).connect(audio.destination);
+    tone.start(at);
+    tone.stop(at + seconds);
+    at += seconds * 0.8;
+  }
+}
+export const buzz = (pattern) => navigator.vibrate?.(pattern);
+
+// A full-screen moment: the tape snaps, paper falls, and the result lands.
+export function moment({ image, title, top, detail, button = 'See the results', extra }, ...kids) {
+  const d = h('dialog', { className: 'moment', 'aria-label': title, onclose: () => d.remove() }, photo(image),
+    h('div', { className: 'paper', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: `left:${(i * 37) % 100}%;animation-delay:${(i % 9) * 0.13}s;rotate:${(i * 53) % 180}deg` }))),
+    h('div', { className: 'tape', 'aria-hidden': 'true' }, h('i'), h('i')),
+    h('div', { className: 'stack' }, top && h('p', { className: 'chip' }, top), h('h1', {}, title), ...kids, detail && h('p', { className: 'sub' }, detail),
+      extra, h('button', { className: extra ? '' : 'primary', onclick: () => d.close() }, button)));
+  document.body.append(d);
+  d.showModal();
+  beep([[523, 0.14], [659, 0.14], [784, 0.14], [1047, 0.6]]);
+  buzz([80, 60, 80, 60, 300]);
+}
 export const stats = (list) => h('dl', { className: 'stats' }, list.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value))));
 export const action = (name, label, onclick, note) => h('button', { className: 'action', onclick }, icon(name), h('span', {}, label, note && h('small', {}, note)), icon('chevron-right'));
 export const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;

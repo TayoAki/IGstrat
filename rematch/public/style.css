@@ -95,7 +95,12 @@ dialog input:not([type=radio], [type=checkbox]), dialog textarea, dialog select,
 .check { display: flex; gap: 14px; align-items: center; min-height: 48px; font-weight: 600; }
 .check input { flex: none; width: 26px; height: 26px; accent-color: var(--bib); }
 .check small { display: block; font-weight: 400; }
-.more summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; color: var(--bib); list-style: none; }
+.more { background: var(--card); border-radius: 16px; }
+.more summary { display: flex; align-items: center; gap: 14px; min-height: 62px; padding: 10px 16px; cursor: pointer; font-weight: 600; list-style: none; }
+.more summary small { display: block; font-weight: 400; }
+.more > div { padding: 6px 16px 18px; }
+.more :is(input:not([type=checkbox]), textarea) { background: var(--ground) !important; }
+.more .course { padding: 0; }
 .more summary::-webkit-details-marker { display: none; }
 .course { list-style: none; counter-reset: c; padding: 4px 16px; background: var(--card); border-radius: 16px; }
 .course li { counter-increment: c; display: flex; gap: 14px; align-items: baseline; padding: 11px 0; }
@@ -151,8 +156,9 @@ main:has(> .dock .finish) { padding-bottom: calc(150px + env(safe-area-inset-bot
 .splits li { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; padding-top: 12px; align-items: center; }
 .splits span { font-weight: 600; }
 .splits b { text-align: right; font: 600 22px/1 var(--display); font-variant-numeric: tabular-nums; }
-.splits i { height: 10px; border-radius: 5px; background: #7b8580; }
-.splits small { text-align: right; min-width: 56px; font-variant-numeric: tabular-nums; }
+.splits li > div { height: 10px; border-radius: 5px; background: var(--raised); }
+.splits i { display: block; height: 10px; border-radius: 5px; background: #8d9792; }
+.splits small { text-align: right; min-width: 116px; font-variant-numeric: tabular-nums; }
 .splits .best i { background: var(--bib); }
 .splits .best small { color: var(--bib); }
 .week { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
@@ -165,6 +171,47 @@ main:has(> .dock .finish) { padding-bottom: calc(150px + env(safe-area-inset-bot
 .dots .on { background: var(--bib); }
 .big { font: 700 56px/1 var(--display); }
 
+h3 { font: 600 20px/1.1 var(--display); color: var(--soft); }
+h3:not(:first-of-type) { margin-top: 8px; }
+
+/* Race bibs: every racer gets a number, and it follows them to the results. */
+.bib { flex: none; position: relative; width: 46px; height: 38px; display: grid; place-items: center; padding-top: 6px; border-radius: 6px; font-style: normal; color: #14160f;
+  background: radial-gradient(circle at 5px 3px, #14160f 1.4px, #0000 1.8px), radial-gradient(circle at calc(100% - 5px) 3px, #14160f 1.4px, #0000 1.8px), linear-gradient(var(--bib) 7px, #fff 7px); }
+.bib b { font: 700 24px/1 var(--display); }
+.bib.big { width: 148px; height: auto; padding: 32px 10px 10px; border-radius: 12px; box-shadow: 0 8px 24px #0008; rotate: -3deg;
+  background: radial-gradient(circle at 13px 12px, #14160f 4px, #0000 4.6px), radial-gradient(circle at calc(100% - 13px) 12px, #14160f 4px, #0000 4.6px), linear-gradient(var(--bib) 24px, #fff 24px); }
+.bib.big b { font-size: 84px; line-height: .9; }
+.bib.big span { font: 600 20px/1.1 var(--display); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.number { grid-template-columns: auto 1fr; align-items: center; gap: 20px !important; }
+.number > div { display: grid; gap: 6px; }
+.done { justify-items: center; }
+.steps { list-style: none; counter-reset: s; padding: 0; display: grid; gap: 16px; }
+.steps li { counter-increment: s; display: flex; gap: 14px; font-weight: 600; }
+.steps li::before { content: counter(s); flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--bib); color: var(--onbib); font: 700 20px/1 var(--display); }
+.steps small { display: block; font-weight: 400; }
+.mini { min-height: 44px; padding: 6px 12px; font-size: 18px; background: var(--bib); color: var(--onbib); }
+.dock > p { text-align: center; margin-bottom: 8px; font-weight: 600; }
+
+#count { position: fixed; inset: 0; z-index: 3; display: grid; justify-items: center; align-content: center; gap: 22px; background: var(--ground); text-align: center; font-weight: 600; font-size: 20px; padding: 20px; }
+#count strong { font: 700 min(74vw, 46dvh)/.8 var(--display); font-variant-numeric: tabular-nums; }
+#count.near strong { color: var(--bib); }
+#count.go { background: var(--bib); color: var(--onbib); }
+#count.go > :not(strong) { visibility: hidden; }
+
+.moment { width: 100%; max-width: none; height: 100dvh; max-height: none; border: 0; padding: 0; background: var(--ground); color: var(--ink); overflow: hidden; isolation: isolate; }
+.moment[open] { display: grid; align-items: end; justify-items: center; }
+.moment::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#0c0e0d33, #0c0e0d1a 25%, #0c0e0dd9 62%, #0c0e0d); }
+.moment > .stack { width: min(100%, 540px); padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); }
+.moment h1 { font-size: clamp(64px, 20vw, 104px); line-height: .9; }
+.winner { display: flex; align-items: center; gap: 22px; }
+.winner strong { font: 700 clamp(56px, 18vw, 88px)/1 var(--display); color: var(--bib); font-variant-numeric: tabular-nums; }
+.winner .bib.big { width: 120px; } .winner .bib.big b { font-size: 64px; }
+.paper, .tape { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.paper i { position: absolute; top: -30px; width: 11px; height: 22px; background: var(--bib); opacity: 0; }
+.paper i:nth-child(3n) { background: #fff; }
+.tape i { position: absolute; top: 38%; width: 52%; height: 34px; background: var(--bib); opacity: 0; }
+.tape i:first-child { left: 0; transform-origin: 0 50%; } .tape i:last-child { right: 0; transform-origin: 100% 50%; }
+
 .tv main { width: 100%; padding: 0; gap: 0; }
 .tvleft { min-height: 60dvh; padding: 5vmin; gap: 2.4vmin; align-content: start; grid-template-rows: auto auto auto 1fr; }
 .tvleft::after { background: linear-gradient(#0c0e0dd9, #0c0e0d8c 45%, #0c0e0dd9); }
@@ -173,6 +220,7 @@ main:has(> .dock .finish) { padding-bottom: calc(150px + env(safe-area-inset-bot
 .tv h2, .tv .mark { font-size: clamp(28px, 5vmin, 66px); }
 .tvdetails { font-size: clamp(20px, 3.5vmin, 46px); line-height: 1.35; }
 .tv .rows { background: none; }
+.tv h3 { font-size: clamp(18px, 2.8vmin, 36px); margin: 0; }
 .tv .rows > li { height: 7.6vmin; min-height: 44px; font-size: clamp(20px, 3.4vmin, 44px); padding: 0; gap: 2.4vmin; }
 .tv .rows span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tv .rows span small { display: inline; margin-left: 1.5vmin; font-size: .65em; }
@@ -183,6 +231,16 @@ main:has(> .dock .finish) { padding-bottom: calc(150px + env(safe-area-inset-bot
 .scan .qr { width: 27vmin; min-width: 140px; }
 @media (min-width: 900px) and (orientation: landscape) { .tv main { grid-template-columns: 1fr 1fr; align-content: stretch; } }
 @media (prefers-reduced-motion: no-preference) {
+  .tape i { animation: snapl .9s cubic-bezier(.3, 0, .7, 1) both; }
+  .tape i:last-child { animation-name: snapr; }
+  @keyframes snapl { 0%, 25% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(-60%, 120px) rotate(38deg); } }
+  @keyframes snapr { 0%, 25% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(60%, 120px) rotate(-38deg); } }
+  .paper i { animation: fall 2.6s .4s ease-in both; }
+  @keyframes fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(105dvh) rotate(540deg); } }
+  .moment .bib { animation: stamp .45s .45s cubic-bezier(.2, 1.4, .5, 1) both; }
+  @keyframes stamp { from { opacity: 0; transform: scale(2.4) rotate(14deg); } }
+  #count.near strong { animation: pulse 1s ease-out infinite; }
+  @keyframes pulse { from { transform: scale(1.12); } to { transform: none; } }
   .sheet[open] { animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 }

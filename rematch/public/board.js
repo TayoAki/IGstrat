@@ -1,6 +1,6 @@
 import {
-  action, api, app, ask, avatar, busy, claimHost, clock, closeSheets, copy, device, field, forget, go, h, hero, icon, ordinal, photo, qr,
-  remember, shareLink, sheet, stats, store, swap, tabs, toast,
+  action, api, app, ask, avatar, busy, claimHost, clock, closeSheets, copy, device, field, forget, go, h, hero, icon, moment, ordinal, photo, qr,
+  remember, scene, shareLink, sheet, stats, store, swap, tabs, toast,
 } from './ui.js';
 
 const KINDS = { time: 'Fastest time', reps: 'Most reps', metres: 'Furthest distance (m)' };
@@ -11,7 +11,7 @@ export function createBoardPage() {
   const name = h('input', { required: true, maxLength: 60, placeholder: 'Southside Gym', autocomplete: 'organization' });
   let kit = 'gym';
   swap([
-    hero('gym', { title: 'A new challenge on the wall every day.', sub: 'For gyms, run clubs, offices or a group chat. Members scan a code, do the challenge and post their score.' }),
+    hero('crew', { title: 'A new challenge on the wall every day.', sub: 'For gyms, run clubs, offices or a group chat. Members scan a code, do the challenge and post their score.' }),
     h('form', { className: 'stack', onsubmit: busy(async () => {
       const res = await api('/boards', { body: { name: name.value, kit, device, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } });
       store.set(`board:${res.code}`, { hostKey: res.hostKey });
@@ -81,7 +81,7 @@ export function boardPage(code, tv, missing) {
     return {
       read: () => ({ value: kind === 'time' ? Number(min.value) * 60 + Number(sec.value) : Number(n.value), scaled: scaled.checked, day }),
       el: [h('div', { className: 'score' }, kind === 'time' ? [min, h('b', {}, ':'), sec] : n),
-        h('label', { className: 'check' }, scaled, h('span', {}, 'Scaled', h('small', {}, 'Lighter, shorter or easier. Ranked below full versions.')))],
+        h('label', { className: 'check' }, scaled, h('span', {}, 'Scaled', h('small', {}, 'Lighter, shorter or easier. Gets its own ranking.')))],
     };
   }
 
@@ -96,7 +96,11 @@ export function boardPage(code, tv, missing) {
         throw e;
       }
       closeSheets();
-      toast('Score posted.');
+      const { place, group } = standing(saved().member), best = group?.[0];
+      if (place === 1 && group.length > 1) {
+        moment({ image: 'win', top: board.name, title: 'You’re in first!', detail: `Best ${best.scaled ? 'scaled ' : ''}score of ${group.length} so far today. Can anyone beat it?`, button: 'See the leaderboard' },
+          h('div', { className: 'winner' }, h('strong', {}, show(board.today.kind, best.value))));
+      } else toast('Score posted.');
     }) }, ...input.el, !me && field('Your name', name, 'A first name or nickname is enough. Anyone with the link can see it.'), h('button', { className: 'primary' }, 'Post my score')));
   }
   function otherSheet() {
@@ -121,23 +125,34 @@ export function boardPage(code, tv, missing) {
   const qrSheet = () => sheet('Scan to post a score', qr(link, 'QR code for this board'), h('p', {}, 'Print this and put it on the wall. It stays the same every day.'),
     h('button', { onclick: shareLink(board.name, `Today’s challenge: ${board.today.title}`, link) }, icon('share'), 'Share the link'));
 
-  const ranks = (scores, me, limit = Infinity) => h('ol', { className: 'rows' }, scores.slice(0, limit).map((s, i) => h('li', { className: s.id === me?.id ? 'me' : '' },
-    h('b', { className: `rank r${i + 1}` }, i + 1), avatar(s.name), h('span', {}, s.name, s.scaled && h('small', {}, 'Scaled')), h('time', {}, show(board.today.kind, s.value)),
+  const picture = () => scene(board.today.title, null) || scene(board.today.details, 'crew');
+  // Full and scaled scores are ranked separately, so a time never sits under a slower one.
+  function standing(me) {
+    const mine = board.scores.find((s) => s.id === me?.id), group = mine && board.scores.filter((s) => s.scaled === mine.scaled);
+    return { mine, group, place: mine && group.indexOf(mine) + 1 };
+  }
+  const ranks = (list, me) => h('ol', { className: 'rows' }, list.map((s, i) => h('li', { className: s.id === me?.id ? 'me' : '' },
+    h('b', { className: `rank r${i + 1}` }, i + 1), avatar(s.name), h('span', {}, s.name), h('time', {}, show(board.today.kind, s.value)),
     !tv && (board.host || s.id === me?.id) && h('button', { className: 'round', 'aria-label': `Remove ${s.name}’s score`,
       onclick: ask(`Remove ${s.name}’s score?`, () => act('unscore', { id: s.id, key: me?.key, day: board.today.day }), 'Remove') }, icon('x')))));
+  function leaderboards(me, top = Infinity, topScaled = Infinity) {
+    const full = board.scores.filter((s) => !s.scaled), scaled = board.scores.filter((s) => s.scaled);
+    if (!scaled.length) return [ranks(full.slice(0, tv ? 10 : Infinity), me)];
+    return [full.length > 0 && h('h3', {}, 'Full challenge'), full.length > 0 && ranks(full.slice(0, top), me), h('h3', {}, 'Scaled'), ranks(scaled.slice(0, topScaled), me)];
+  }
 
   const days = () => [...'MTWTFSS'].map((letter, i) => ({ letter, day: new Date(Date.parse(board.monday) + i * 86_400_000).toISOString().slice(0, 10) }));
 
   function page() {
-    const me = saved().member, { today, scores, week, yesterday } = board, mine = scores.find((s) => s.id === me?.id);
+    const me = saved().member, { today, scores, week, yesterday } = board, { mine, group, place } = standing(me);
     const done = week.find((w) => w.id === me?.id)?.dates || [];
     return [
-      hero(board.kit === 'gym' ? 'gym' : 'park', { top: board.name, title: today.title, sub: today.details }, h('p', { className: 'chip' }, dayName(today.day))),
-      stats([['Your place', mine ? `${ordinal(scores.indexOf(mine) + 1)} of ${scores.length}` : '–'], ['Best today', scores.length ? show(today.kind, scores[0].value) : '–'], ['Who wins', KINDS[today.kind].replace(' distance (m)', '')]]),
+      hero(picture(), { top: board.name, title: today.title, sub: today.details }, h('p', { className: 'chip' }, dayName(today.day))),
+      stats([['Your place', mine ? `${ordinal(place)} of ${group.length}` : '–'], ['Best today', scores.length ? show(today.kind, scores[0].value) : '–'], ['Who wins', KINDS[today.kind].replace(' distance (m)', '')]]),
       h('button', { className: 'primary', onclick: postSheet }, mine ? 'Update my score' : 'Post my score'),
       me && h('section', {}, h('h2', {}, 'Your week'), h('ol', { className: 'week' }, days().map((d) => h('li', { className: `${done.includes(d.day) ? 'did' : ''}${d.day === today.day ? ' today' : ''}`, 'aria-label': `${dayName(d.day)}: ${done.includes(d.day) ? 'done' : 'not done'}` },
         h('span', {}, d.letter), h('i', {}, done.includes(d.day) ? icon('check') : d.day.slice(8).replace(/^0/, '')))))),
-      h('section', {}, h('h2', {}, 'Today’s leaderboard'), scores.length ? ranks(scores, me) : h('p', { className: 'panel' }, 'No scores yet. Go first.'),
+      h('section', {}, h('h2', {}, 'Today’s leaderboard'), scores.length ? leaderboards(me) : h('p', { className: 'panel' }, 'No scores yet. Go first.'),
         yesterday && h('p', { className: 'fine' }, `Yesterday’s best: ${yesterday.name}, ${show(yesterday.kind, yesterday.value)} in ${yesterday.title}.`)),
       week.length > 0 && h('section', {}, h('h2', {}, 'Showed up this week'), h('ol', { className: 'rows' }, week.slice(0, 20).map((w) =>
         h('li', { className: w.id === me?.id ? 'me' : '' }, avatar(w.name), h('span', {}, w.name), h('div', { className: 'dots', 'aria-hidden': 'true' }, days().map((d) => h('i', { className: w.dates.includes(d.day) ? 'on' : '' }))),
@@ -158,9 +173,9 @@ export function boardPage(code, tv, missing) {
   function screen() {
     const { today, scores } = board;
     return [
-      h('section', { className: 'tvleft' }, photo(board.kit === 'gym' ? 'gym' : 'park'), h('p', { className: 'mark' }, board.name), h('h1', {}, today.title), h('p', { className: 'tvdetails' }, today.details),
+      h('section', { className: 'tvleft' }, photo(picture()), h('p', { className: 'mark' }, board.name), h('h1', {}, today.title), h('p', { className: 'tvdetails' }, today.details),
         h('div', { className: 'scan' }, qr(link, 'QR code for this board'), h('p', {}, 'Scan to post your score'))),
-      h('section', { className: 'tvright' }, h('h2', {}, scores.length ? `Today’s top ${Math.min(10, scores.length)}` : 'Today’s leaderboard'), scores.length ? ranks(scores, null, 10) : h('p', { className: 'tvdetails' }, 'No scores yet. Go first.')),
+      h('section', { className: 'tvright' }, h('h2', {}, 'Today’s leaderboard'), scores.length ? leaderboards(null, 6, 2) : h('p', { className: 'tvdetails' }, 'No scores yet. Go first.')),
     ];
   }
 

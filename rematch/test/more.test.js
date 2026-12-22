@@ -40,6 +40,8 @@ test('station splits: in order, repeats ignored, undo, late taps, finish', async
   await split(1, 220_000);
   const done = await call(`${p}/finish`, { ...r.entry, startAt, at: startAt + 300_000 });
   assert.equal(done.race.entries[0].ms, 300_000);
+  assert.equal(done.race.status, 'done', 'ends by itself when everyone is in');
+  await call(`${p}/undo`, { id: r.entry.id }, host(r));
   const reset = await call(`${p}/reset`, {}, host(r));
   assert.deepEqual([reset.race.entries[0].splits, reset.race.entries[0].ms], [[], null]);
 });
@@ -133,4 +135,24 @@ test('a database from the first version still opens', async (t) => {
   const { call } = await setup(t, undefined, { file });
   const v = await call('/races/abcdefgh');
   assert.deepEqual([v.name, v.legs, v.entries[0].splits], ['Old', [], []]);
+});
+
+test('a friend can join late, or come back in another browser, without the host', async (t) => {
+  const { time, call } = await setup(t);
+  const r = await call('/races', { name: 'Run', type: 'run', hostName: 'Ana', device: 'a' }), p = `/races/${r.code}`;
+  await call(`${p}/add`, { name: 'Cat' }, host(r));
+  const cat = (await call(`${p}/join`, { name: 'cat', device: 'c' })).made;
+  assert.ok(cat.key, 'a name the host typed can be picked up');
+  const { startAt } = (await call(`${p}/start`, {}, host(r))).race;
+  time.now = startAt + 60_000;
+  assert.equal((await call(`${p}/join`, { name: 'Cat', device: 'x' })).status, 409);
+  const again = (await call(`${p}/join`, { name: 'Cat', device: 'x', claim: true })).made;
+  assert.equal(again.id, cat.id);
+  const late = (await call(`${p}/join`, { name: 'Dee', device: 'd' })).made;
+  const finish = (e) => call(`${p}/finish`, { ...e, startAt, at: time.now });
+  assert.equal((await finish(cat)).race.entries[1].ms, 60_000, 'the first browser still works');
+  assert.equal((await finish({ ...late, key: cat.key })).status, 403);
+  await finish(late);
+  assert.equal((await finish(r.entry)).race.status, 'done');
+  assert.equal((await call(`${p}/join`, { name: 'Eve', device: 'e' })).status, 409);
 });

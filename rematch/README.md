@@ -36,7 +36,8 @@ A person is counted by browser, so someone who switches phones or clears their d
 
 - Times are taps, not GPS or chip timing. Nothing checks the distance.
 - Host control lives in the browser that created the race. Use "Copy my host link" as a backup.
-- Anyone with a race link can see the names in it.
+- Anyone with a race link can see the names in it, join late, or say "that's me" to a name already on the list. That keeps friends from getting stuck, and relies on them being friends. The host can undo any time.
+- Sound needs one tap on the page first (a browser rule), and an iPhone on silent may stay quiet.
 - 30 racers per race, 500 members per board.
 - Challenge scores are self-reported. The coach can remove any score.
 - The built-in challenges have not been reviewed by a coach.

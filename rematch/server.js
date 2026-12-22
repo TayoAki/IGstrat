@@ -66,11 +66,26 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return e;
   };
 
-  function addEntry(race, name, device) {
+  // One racer can use a few browsers (a chat app's, then their own), so an entry can hold several keys.
+  const owns = (e, key) => (e.key_hash || '').split(',').some((k) => k && same(hash(key || ''), k));
+  const settle = (race) => {
+    if (!q('SELECT 1 FROM entries WHERE race_id = ? AND finish_ms IS NULL AND dnf = 0').get(race.id)) {
+      q("UPDATE races SET status = 'done' WHERE id = ? AND status = 'running'").run(race.id);
+    }
+  };
+
+  function addEntry(race, name, device, claim = false) {
+    const known = device && q('SELECT * FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name);
+    // Names the host typed in are free to pick up. Anyone else's needs a "yes, that's me".
+    if (known && (claim || !known.key_hash)) {
+      const key = token(), keys = [...(known.key_hash || '').split(',').filter(Boolean), hash(key)].slice(-5);
+      q('UPDATE entries SET key_hash = ?, device = COALESCE(device, ?) WHERE id = ?').run(keys.join(','), device, known.id);
+      return { id: known.id, key };
+    }
     const { n, bib } = q('SELECT COUNT(*) n, COALESCE(MAX(bib), 0) bib FROM entries WHERE race_id = ?').get(race.id);
     if (n >= MAX_ENTRIES) throw new Problem(409, `This race is full (${MAX_ENTRIES} max).`);
     if (q('SELECT 1 FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name)) {
-      throw new Problem(409, 'That name is taken. Add an initial.');
+      throw new Problem(409, 'That name is already on the start list.');
     }
     const key = device ? token() : null;
     const r = q('INSERT INTO entries (race_id, bib, name, key_hash, device, created) VALUES (?,?,?,?,?,?)')
@@ -123,7 +138,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
 
   function tap(race, b, req) {
     const e = entryOf(race, b.id), host = isHost(race, req);
-    const own = e.key_hash && same(hash(b.key || ''), e.key_hash);
+    const own = owns(e, b.key);
     if (!own && !host) throw new Problem(403, 'You can only time yourself.');
     // A tap saved offline may arrive late, but it must belong to this start.
     if (race.status === 'open' || b.startAt !== race.start_at) throw new Problem(409, 'That race was restarted.');
@@ -137,8 +152,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const actions = {
     join(race, b, req) {
       limit(req, 'join', 60, 600_000);
-      if (race.status !== 'open') throw new Problem(409, 'This race has already started. Ask the host to add you.');
-      return addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'));
+      if (race.status === 'done') throw new Problem(409, 'This race is over.');
+      return addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), b.claim === true);
     },
     add(race, b, req) {
       needHost(race, req);
@@ -160,6 +175,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     finish(race, b, req) {
       const { e, ms } = tap(race, b, req);
       if (e.finish_ms === null) q('UPDATE entries SET finish_ms = ?, dnf = 0 WHERE id = ?').run(ms, e.id);
+      settle(race);
     },
     split(race, b, req) {
       const { e, ms } = tap(race, b, req);
@@ -185,10 +201,11 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       needHost(race, req);
       if (race.status !== 'running') throw new Problem(409, 'The race is not running.');
       q('UPDATE entries SET dnf = 1, finish_ms = NULL WHERE id = ?').run(entryOf(race, b.id).id);
+      settle(race);
     },
     remove(race, b, req) {
       const e = entryOf(race, b.id);
-      const own = race.status === 'open' && e.key_hash && same(hash(b.key || ''), e.key_hash);
+      const own = race.status === 'open' && owns(e, b.key);
       if (!own) needHost(race, req);
       q('DELETE FROM entries WHERE id = ?').run(e.id);
     },
@@ -226,7 +243,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish'].map((n) => `img/${n}.webp`), 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew'].map((n) => `img/${n}.webp`), 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
