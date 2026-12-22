@@ -129,7 +129,8 @@ input:is([type=date], [type=time]):not([type=radio], [type=checkbox]) { -webkit-
 .score { display: flex; gap: 10px; align-items: center; }
 .score input { font: 700 48px/1 var(--display) !important; text-align: center; flex: 1; min-height: 84px !important; }
 .score b { font: 700 44px/1 var(--display); }
-#toast { position: fixed; inset: auto 16px calc(100px + env(safe-area-inset-bottom)); width: auto; max-width: 508px; margin: 0 auto; background: #fff; color: #14160f; padding: 14px 18px; border-radius: 14px; border: 0; font-weight: 600; }
+/* At the top, so it never hides the button you just pressed. */
+#toast { position: fixed; inset: calc(12px + env(safe-area-inset-top)) 16px auto; width: auto; max-width: 508px; margin: 0 auto; background: #fff; color: #14160f; padding: 14px 18px; border-radius: 14px; border: 0; font-weight: 600; box-shadow: 0 8px 30px #000a; }
 #offline { display: none; background: var(--bib); color: var(--onbib); padding: 10px 20px; text-align: center; font-weight: 600; }
 .offline #offline { display: block; }
 
@@ -301,7 +302,7 @@ h3:not(:first-of-type) { margin-top: 8px; }
 .teams { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
 .team { border-radius: 16px; padding: 14px 8px; display: grid; justify-items: center; gap: 2px; font-weight: 700; color: #10130f; }
 .team b { font: 700 54px/.95 var(--display); }
-.team.lead { outline: 3px solid var(--ink); outline-offset: 2px; }
+.team.mine { outline: 3px solid var(--ink); outline-offset: 2px; }
 .t0 { background: #ff7b6b; } .t1 { background: #6db6ff; } .t2 { background: #5fd68b; } .t3 { background: #ffd84a; } .t4 { background: #c39bff; } .t5 { background: #ffab52; }
 .swatch { flex: none; width: 16px; height: 16px; border-radius: 5px; }
 .order { display: grid; gap: 10px; } .order button { justify-content: space-between; color: #10130f; font-size: 24px; min-height: 60px; }
@@ -398,3 +399,18 @@ body.racing #notice, body.tv #notice { display: none; }
 .read .button { display: grid; place-items: center; min-height: 54px; border-radius: 14px; background: var(--bib); color: var(--onbib); font-weight: 700; text-decoration: none; }
 .fine a, #notice a { color: var(--bib); }
 #notice a { display: inline-block; padding: 10px 6px; margin: -10px -6px; }
+
+/* Forms start sooner: only home and shared pages get the tall photo. */
+main:has(> .tabs):not(:has(.rail)) .hero { min-height: 230px; }
+/* A mouse can't swipe, so laptops see every choice. */
+@media (hover: hover) and (pointer: fine) {
+  .pills:not(.two) { flex-wrap: wrap; }
+  button:hover, a.button:hover, a.card:hover, .action:hover, .pills label:hover span { filter: brightness(1.12); }
+}
+@media (min-width: 900px) {
+  main:has(> section > .rail) { width: 960px; grid-template-columns: 1fr 1fr; }
+  main:has(> section > .rail) > * { grid-column: 1 / -1; }
+  main:has(> section > .rail) > section:has(> .card:only-of-type) { grid-column: auto; }
+  main:has(> section > .rail) .hero { min-height: 420px; }
+  .rail { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; }
+}

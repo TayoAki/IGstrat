@@ -39,11 +39,13 @@ let soon;
 addEventListener('kept', () => { clearTimeout(soon); if (signedIn()) soon = setTimeout(sync, 800); });
 
 // ---------- Signing up ----------
+// "maya@gmail" passes as an email in most browsers, so ask for the ending and say so in our words.
+const endsProperly = { pattern: '.+@.+\\..{2,}', oninvalid: (e) => { if (e.target.validity.patternMismatch) e.target.setCustomValidity('Add the ending, like maya@gmail.com'); }, oninput: (e) => e.target.setCustomValidity('') };
 // Add these to any form where someone enters their own details, then call ready() before sending it. Signed-in people see nothing extra.
 export function account(name) {
   if (signedIn()) return { els: [], ready: async () => {} };
   const own = !name && h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: store.get('name') || '', 'data-keep': 'own' }), auto = optsInBySigningUp(tz());
-  const email = h('input', { type: 'email', required: true, maxLength: 254, autocomplete: 'email', 'data-keep': 'email' }), phone = h('input', { type: 'tel', maxLength: 20, autocomplete: 'tel', 'data-keep': 'phone' }), news = h('input', { type: 'checkbox', 'data-keep': 'news' });
+  const email = h('input', { type: 'email', required: true, ...endsProperly, maxLength: 254, autocomplete: 'email', 'data-keep': 'email' }), phone = h('input', { type: 'tel', maxLength: 20, autocomplete: 'tel', 'data-keep': 'phone' }), news = h('input', { type: 'checkbox', 'data-keep': 'news' });
   return {
     els: [own && field('Your name', own), field('Email', email, 'Only you and Rematch see it, never other guests.'), field('Phone (optional)', phone),
       !auto && h('label', { className: 'check' }, news, h('span', {}, WORDS.box, h('small', {}, 'Optional. Turn it off any time.'))),
@@ -57,9 +59,9 @@ export function account(name) {
   };
 }
 // Something needed an account and this phone has none.
-addEventListener('whoareyou', () => {
+addEventListener('whoareyou', ({ detail: carryOn }) => {
   const a = account();
-  sheet('First, who are you?', h('form', { className: 'stack', onsubmit: busy(async () => { await a.ready(); closeSheets(); sync(true); toast('Thanks. Now try that again.'); }) }, ...a.els, h('button', { className: 'primary' }, 'Continue')), h('button', { onclick: () => signInSheet() }, 'I already have an account'));
+  sheet('First, who are you?', h('form', { className: 'stack', onsubmit: busy(async () => { await a.ready(); closeSheets(); sync(true); await carryOn(); }) }, ...a.els, h('button', { className: 'primary' }, 'Continue')), h('button', { onclick: () => signInSheet() }, 'I already have an account'));
 });
 addEventListener('signin', () => signInSheet('That name has an account. If it’s you, sign in. If not, use another name.'));
 
@@ -163,7 +165,7 @@ function draw(me) {
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => { try { if (file.files[0]) await redo({ photo: await shrink(file.files[0]) }); } catch (e) { toast(e.message); } } });
   const rename = () => { const input = h('input', { required: true, maxLength: 30, value: me.name }); sheet('Change your name', h('form', { className: 'stack', onsubmit: busy(async () => { await redo({ name: input.value }); store.set('name', input.value.trim()); closeSheets(); }) }, field('Your name', input, 'Names already on start lists stay as they are.'), h('button', { className: 'primary' }, 'Save'))); };
   const contact = () => {
-    const email = h('input', { type: 'email', required: true, maxLength: 254, value: me.email }), phone = h('input', { type: 'tel', maxLength: 20, value: me.phone });
+    const email = h('input', { type: 'email', required: true, ...endsProperly, maxLength: 254, value: me.email }), phone = h('input', { type: 'tel', maxLength: 20, value: me.phone });
     sheet('Email and phone', h('form', { className: 'stack', onsubmit: busy(async () => { await redo({ email: email.value, phone: phone.value }); closeSheets(); toast('Saved.'); }) }, field('Email', email), field('Phone (optional)', phone), h('button', { className: 'primary' }, 'Save')));
   };
   const toggle = (key) => async (e) => { try { await redo({ [key]: e.target.checked }); } catch (err) { e.target.checked = me[key]; toast(err.message); } };

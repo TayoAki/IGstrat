@@ -72,7 +72,7 @@ export function planPage() {
   pick(type);
   paint();
   planPage.leave = () => { paint(); planPage.leave = null; };
-  swap([top, form, tabs('plan')], false);
+  swap([top, form, h('section', {}, h('h2', {}, 'Something that repeats?'), h('div', { className: 'rows' }, action('users', 'Start a run club', () => go('/club'), 'The same run every week'), action('flame', 'Start a group streak', () => go('/streak'), 'A daily list you all tick off'), action('trophy', 'Set up a challenge board', () => go('/challenge'), 'For gyms: one new challenge a day'))), tabs('plan')], false);
 }
 
 export function eventPage(code, missing) {
@@ -186,7 +186,7 @@ export function eventPage(code, missing) {
     const e = ev(), started = e.games.some((g) => g.order), best = Math.max(...e.teams.map((t) => t.points)), made = e.guests.some((g) => g.team != null), my = e.me?.team;
     return [
       made && h('section', {}, h('h2', {}, my != null ? `You’re on ${e.teams[my].name}` : 'Teams'),
-        h('div', { className: 'teams' }, e.teams.map((t, i) => h('div', { className: `team t${i}${started && t.points === best ? ' lead' : ''}` }, t.name, h('b', { 'aria-label': plural(t.points, 'point') }, t.points), h('span', {}, plural(e.guests.reduce((n, g) => n + (g.team === i ? 1 + g.plus : 0), 0), 'person').replace('persons', 'people'))))),
+        h('div', { className: 'teams' }, e.teams.map((t, i) => h('div', { className: `team t${i}${i === my ? ' mine' : ''}` }, t.name, h('b', { 'aria-label': plural(t.points, 'point') }, t.points), h('span', {}, plural(e.guests.reduce((n, g) => n + (g.team === i ? 1 + g.plus : 0), 0), 'person').replace('persons', 'people'), started && t.points === best && e.teams.filter((x) => x.points === best).length === 1 && ' · Leading')))),
         e.host && h('button', { onclick: moveSheet }, 'Change teams')),
       !made && e.host && e.going > 1 && h('button', { onclick: busy(async () => { await act('teams'); toast('Teams are ready.'); }) }, icon('users'), 'Shuffle everyone into teams'),
       h('section', {}, h('h2', {}, 'The games'), h('ul', { className: 'rows' }, e.games.map((g, i) => h('li', {}, h('span', {}, g.name, g.how && h('small', {}, g.how)),
@@ -258,7 +258,7 @@ export function eventPage(code, missing) {
       me && me.rsvp !== 'no' && !off && !over() && !e.club && it.reminders('Want a heads-up?', 'I’ll tell you if the plan changes, and remind you the night before.'),
       chat(),
       h('div', { className: 'rows' }, !e.host && h('button', { className: 'action', onclick: () => go('/plan') }, icon('plus'), h('span', {}, 'Plan your own'), icon('chevron-right')),
-        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && !e.club && !over() && action('map-pin', e.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'event', act, data: ev(), onSafety: safetySheet }), e.public ? `Listed under ${e.city}` : 'Let anyone find it and join'), e.public && !e.host && action('x', 'Report this listing', reportSheet('event', code)), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings),
+        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && !e.club && !over() && action('map-pin', e.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'event', act, data: ev(), onSafety: safetySheet }), e.public ? `Listed under ${e.city}` : 'Let anyone find it and join'), e.public && !e.host && action('x', 'Report this listing', reportSheet('event', code)), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings, off ? 'Host link and delete' : 'Host link, cancel or delete'),
         me && !e.guests.find((g) => g.id === me.id)?.host && action('x', 'Take me off the list', ask('Remove your name and messages?', async () => { await act('remove'); }, 'Remove me')), me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off'))),
       (e.host || me) && !off && !over() && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: inviteSheet }, icon('share'), 'Invite people'))),
     ].flat();

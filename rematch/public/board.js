@@ -27,7 +27,7 @@ export function createBoardPage() {
     h('p', {}, 'We pick a challenge each day so you don’t have to. You can swap in your own whenever you like.'),
     h('button', { className: 'primary' }, 'Create the board'),
     h('p', { className: 'fine' }, 'Challenges are general ideas, not personal coaching. Coaches should check each one suits their members.')),
-    tabs('challenge'),
+    tabs('plan'),
   ], false);
 }
 
@@ -170,7 +170,7 @@ export function boardPage(code, tv, missing) {
         board.members.length > 0 && action('users', 'Members', memberSheet, `${board.members.length} on this board`),
         action('settings-2', 'Board settings', settingsSheet))),
       !board.host && h('div', { className: 'rows' }, action('share', 'Invite a friend', qrSheet), action('plus', 'Start a board for your gym', () => go('/challenge'))),
-      tabs('challenge'),
+      tabs('plan'),
     ];
   }
 

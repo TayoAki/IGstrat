@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { DAY, Problem, code, esc, hash, holds, addKey, same, text, token, squadsOf } from './lib.js';
 import { makeBoards } from './boards.js';
@@ -301,18 +302,23 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'consent.js', 'find.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'profile.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'consent.js', 'find.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'profile.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].flatMap((n) => (n.startsWith('coach') ? [`img/${n}.webp`] : [`img/${n}.webp`, `img/${n}-s.webp`])), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
-  const html = files.get('/index.html').body.toString();
+  // Code lives under an address that changes with every release, so phones can keep it for a year and never run a stale mix.
+  const source = [...files].filter(([f]) => /\.(js|css)$/.test(f)), build = `/v/${hash(source.map(([, x]) => x.body).join('')).slice(0, 10)}`;
+  for (const [, x] of source) x.br = brotliCompressSync(x.body, { params: { [constants.BROTLI_PARAM_QUALITY]: 9 } });
+  const html = files.get('/index.html').body.toString().replaceAll('{{build}}', build)
+    .replace('{{modules}}', source.filter(([f]) => /\.js$/.test(f) && !/^\/(sw|app)\.js$/.test(f)).map(([f]) => `<link rel="modulepreload" href="${build}${f}">`).join('\n'));
   const manifest = (name, start) => JSON.stringify({
     name, short_name: name.slice(0, 20), id: start, start_url: start, scope: '/', display: 'standalone', background_color: '#0c0e0d', theme_color: '#0c0e0d',
     icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
   });
-  const page = (title, description, image = 'crew', app = '') => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
+  const first = '<link rel="preload" as="image" fetchpriority="high" imagesizes="100vw" imagesrcset="/img/run-s.webp?v=3 520w, /img/run.webp?v=3 800w">';
+  const page = (title, description, image = 'crew', app = '', hero = '') => html.replace('{{first}}', hero).replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
     .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg?v=2`).replace('/app.webmanifest', `${app}/app.webmanifest`);
 
-  const pages = makePages({ site: contact, contact: email });
+  const pages = makePages({ site: contact, contact: email, css: `${build}/style.css` });
   // Only pages meant for everyone may show up in search.
   const listed = (...a) => page(...a).replace('<meta name="robots" content="noindex">', '');
 
@@ -330,9 +336,13 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
 
   async function handle(req, res) {
-    const send = (status, content, type) => {
+    const send = (status, content, type, { br, keep } = {}) => {
+      const takes = req.headers['accept-encoding'] || '', words = /^(text|application)\//.test(type);
+      const packed = !words ? null : br && /\bbr\b/.test(takes) ? 'br' : /\bgzip\b/.test(takes) && content.length > 1000 ? 'gzip' : null;
+      if (packed) content = packed === 'br' ? br : gzipSync(content);
       res.writeHead(status, {
-        'content-type': type, 'cache-control': /^(font|image\/(webp|jpeg))/.test(type) ? 'public, max-age=604800' : 'no-store',
+        'content-type': type, 'cache-control': keep ? 'public, max-age=31536000, immutable' : /^(font|image\/(webp|jpeg))/.test(type) ? 'public, max-age=604800' : type === TYPE['.html'] ? 'no-cache' : 'no-store',
+        ...(words && { vary: 'accept-encoding' }), ...(packed && { 'content-encoding': packed }),
         'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
         'content-security-policy': "default-src 'self'; img-src 'self' blob: data:; base-uri 'none'; frame-ancestors 'none'",
       });
@@ -405,7 +415,9 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       }
       if (path.startsWith('/api/')) throw new Problem(404, 'Not found.');
       if (!get) throw new Problem(405, 'Not allowed.');
-      if (files.has(path) && path !== '/index.html') return send(200, files.get(path).body, files.get(path).type);
+      // An open tab may still ask for the release before this one. It gets today's file, but isn't told to keep it.
+      const vm = path.match(/^(\/v\/[0-9a-f]{10})(\/[a-z0-9-]+\.(?:js|css))$/), file = files.get(vm ? vm[2] : path);
+      if (file && path !== '/index.html') return send(200, file.body, file.type, { br: file.br, keep: vm ? vm[1] === build : searchParams.has('v') || /^\/fonts\//.test(path) });
       const face = path.match(/^\/face\/([a-z0-9]{8})\.jpg$/), img = face && people.photo(face[1]);
       if (img) return send(200, img, 'image/jpeg');
       const r = path.match(/^\/r\/([a-z0-9]{8})$/);
@@ -437,7 +449,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       if (path === '/streak') return send(200, page('Group streak', 'A daily list, a streak each, and friends who notice.'), TYPE['.html']);
       if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app to install.'), TYPE['.html']);
       const known = ['/', '/new', '/stats', '/me'].includes(path);
-      return send(known ? 200 : 404, (path === '/' ? listed : page)('Rematch', 'Plan a 5K, a cross country meet, a field day or a run club. One link, no app to install.'), TYPE['.html']);
+      return send(known ? 200 : 404, (path === '/' ? listed : page)('Rematch', 'Plan a 5K, a cross country meet, a field day or a run club. One link, no app to install.', 'crew', '', path === '/' ? first : ''), TYPE['.html']);
     } catch (e) {
       if (!(e instanceof Problem)) console.error(e);
       if (!res.headersSent) json(e.status || 500, { error: e instanceof Problem ? e.message : 'Something broke on our side. Try again.' });

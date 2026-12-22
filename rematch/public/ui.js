@@ -47,6 +47,7 @@ let toastTimer;
 export function toast(message) {
   const t = document.getElementById('toast');
   t.textContent = message;
+  t.onclick = () => t.hidePopover();
   // Reopening puts it above any open sheet.
   if (t.matches(':popover-open')) t.hidePopover();
   t.showPopover();
@@ -58,7 +59,8 @@ export const busy = (fn) => async (e) => {
   const b = e.submitter || e.currentTarget;
   if (b.disabled) return;
   b.disabled = true;
-  try { await fn(e); } catch (err) { if (err.status === 401) dispatchEvent(new Event('whoareyou')); else if (/^That name has an account/.test(err.message)) dispatchEvent(new Event('signin')); else toast(err.message); } finally { b.disabled = false; }
+  document.getElementById('toast').hidePopover(); // whatever it said is old news now
+  try { await fn(e); } catch (err) { if (err.status === 401) dispatchEvent(new CustomEvent('whoareyou', { detail: () => fn(e) })); else if (/^That name has an account/.test(err.message)) dispatchEvent(new Event('signin')); else toast(err.message); } finally { b.disabled = false; }
 };
 
 export function clock(ms, tenths = false) {
@@ -108,8 +110,11 @@ export function qr(url, label) {
 }
 // ---------- Building blocks ----------
 // Change the number when the photos change: phones keep them for a week.
-export const pic = (name) => `/img/${name}.webp?v=2`;
-export const photo = (name) => h('img', { className: 'photo', src: pic(name), alt: '' });
+export const pic = (name) => `/img/${name}.webp?v=3`;
+// The browser picks the small or large file. Cards further down the page wait until you scroll near them.
+const srcset = (name) => `${pic(`${name}-s`)} 520w, ${pic(name)} 800w`;
+export const photo = (name) => h('img', { className: 'photo', fetchPriority: 'high', sizes: '100vw', srcset: srcset(name), src: pic(name), alt: '' });
+export const cardPhoto = (name, sizes = '(min-width: 540px) 508px, 92vw') => h('img', { className: 'photo', loading: 'lazy', fetchPriority: 'low', sizes, srcset: srcset(name), src: pic(name), alt: '' });
 export function hero(image, { top, title, sub, back = '/' }, ...kids) {
   return h('header', { className: 'hero' }, photo(image),
     h('div', { className: 'herotop' }, back && h('a', { className: 'round', href: back, 'aria-label': 'Back', onclick: link(back) }, icon('arrow-left')), top && h('p', {}, top)),

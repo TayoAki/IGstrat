@@ -126,7 +126,7 @@ export function clubPage(code, missing) {
       const body = area.value, r = await act('update', { body, group: to.value });
       closeSheets();
       if (r.phones === r.people) return toast(`Sent to ${plural(r.phones, 'phone')}.`);
-      sheet(`Sent to ${plural(r.phones, 'phone')}`, h('p', {}, `${plural(r.people - r.phones, 'member')} ${r.people - r.phones === 1 ? 'hasn’t' : 'haven’t'} turned on messages. Send it another way.`), h('button', { className: 'primary', onclick: shareLink(club().name, body, link) }, icon('share'), 'Share it'), h('button', { onclick: closeSheets }, 'Done'));
+      sheet(r.phones ? `Sent to ${plural(r.phones, 'phone')}` : 'Now share it yourself', h('p', {}, `${plural(r.people - r.phones, 'member')} ${r.people - r.phones === 1 ? 'hasn’t' : 'haven’t'} turned on messages yet. Send it to your group chat so they see it.`), h('button', { className: 'primary', onclick: shareLink(club().name, body, link) }, icon('share'), 'Share it'), h('button', { onclick: closeSheets }, 'Done'));
     }) }, field('Who gets it', to), field('Message', area), reach, h('button', { className: 'primary' }, icon('send'), 'Send it')));
   }
   function editSheet() {

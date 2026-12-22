@@ -13,7 +13,7 @@ const LOOKS = { field: 'Sack race', tug: 'Tug of war', picnic: 'Picnic', run: 'R
 export const paint = (tone) => { if (tone && tone !== 'bib') document.body.dataset.tone = tone; else delete document.body.dataset.tone; };
 export const chosen = (form, name) => form.querySelector(`[name=${name}]:checked`)?.value;
 export const coverPicker = (now, onchange) => h('fieldset', { className: 'looks' }, h('legend', {}, 'Cover photo'), COVERS.map((c) => h('label', {},
-  h('img', { src: pic(c), alt: '', loading: 'lazy' }), h('input', { type: 'radio', name: 'cover', value: c, checked: c === now, 'aria-label': LOOKS[c], onchange }))));
+  h('img', { loading: 'lazy', src: pic(`${c}-s`), alt: '' }), h('input', { type: 'radio', name: 'cover', value: c, checked: c === now, 'aria-label': LOOKS[c], onchange }))));
 export const tonePicker = (now) => h('fieldset', { className: 'dotset' }, h('legend', {}, 'Color'), Object.entries(TONES).map(([t, label]) => h('label', { 'data-tone': t },
   h('input', { type: 'radio', name: 'tone', value: t, checked: t === now, 'aria-label': label, onchange: () => paint(t) }))));
 export const nameField = (input) => field('Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.');

@@ -1,5 +1,5 @@
 // The directory: races and run clubs open to anyone.
-import { api, app, ask, busy, closeSheets, field, go, h, hero, icon, link as to, photo, sheet, store, swap, tabs, toast, when } from './ui.js';
+import { api, app, ask, busy, cardPhoto, closeSheets, field, go, h, hero, icon, link as to, photo, sheet, store, swap, tabs, toast, when } from './ui.js';
 import { plural } from './live.js';
 import { RACES } from './races.js';
 
@@ -16,7 +16,7 @@ export async function findPage() {
     history.replaceState(null, '', `/find${input.value || type !== 'all' ? `?${new URLSearchParams({ q: input.value, type })}` : ''}`);
     const { races, clubs } = found;
     out.replaceChildren(...[
-      races.length > 0 && h('section', {}, h('h2', {}, 'Races and events'), races.map((r) => h('a', { className: 'card', href: `/e/${r.code}`, onclick: to(`/e/${r.code}`) }, photo(r.cover), h('span', { className: 'chip' }, RACES[r.kind]?.label ?? (r.kind === 'field' ? 'Field day' : 'Event')), h('strong', {}, r.name),
+      races.length > 0 && h('section', {}, h('h2', {}, 'Races and events'), races.map((r) => h('a', { className: 'card', href: `/e/${r.code}`, onclick: to(`/e/${r.code}`) }, cardPhoto(r.cover), h('span', { className: 'chip' }, RACES[r.kind]?.label ?? (r.kind === 'field' ? 'Field day' : 'Event')), h('strong', {}, r.name),
         h('span', {}, `${when(r.starts, r.tz)} · ${r.city} · ${r.going} going${r.cap && r.going >= r.cap ? ' · Full' : ''}`)))),
       clubs.length > 0 && h('section', {}, h('h2', {}, 'Run clubs'), h('div', { className: 'rows' }, clubs.map((c) => h('a', { className: 'action', href: `/c/${c.code}`, onclick: to(`/c/${c.code}`) }, icon('users'), h('span', {}, c.name, h('small', {}, `${c.city} · ${DAYS[c.weekday]}s${c.distance ? ` · ${c.distance}` : ''} · ${plural(c.members, 'member')}`)), icon('chevron-right'))))),
       !races.length && !clubs.length && h('section', { className: 'panel' }, h('h2', {}, input.value ? `Nothing for “${input.value}” yet` : 'Nothing listed yet'), h('p', {}, 'Be the first. Plan a race or start a club, then make it public.'), h('button', { className: 'primary', onclick: () => go('/plan') }, 'Plan a race')),
