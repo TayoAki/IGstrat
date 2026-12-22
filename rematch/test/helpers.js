@@ -15,11 +15,12 @@ export function phone(name) {
   return { open, sub: { endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, keys: { p256dh: e.getPublicKey('base64url'), auth: auth.toString('base64url') } } };
 }
 
-export async function setup(t, start = Date.UTC(2027, 0, 9, 9)) {
-  const time = { now: start }, inbox = [], phones = {}, gone = new Set();
+export async function setup(t, start = Date.UTC(2027, 0, 9, 9), more = {}) {
+  const time = { now: start }, inbox = [], letters = [], post = { status: 200 }, phones = {}, gone = new Set();
   const server = createApp({
-    now: () => time.now, adminKey: 'k', contact: 'https://example.com',
+    now: () => time.now, adminKey: 'k', contact: 'https://example.com', ...more,
     fetch: async (url, o) => {
+      if (url === 'https://api.resend.com/emails') { if (post.status === 200) letters.push({ ...JSON.parse(o.body), sentWith: o.headers }); return new Response('{}', { status: post.status }); }
       const name = url.split('/').at(-1);
       if (gone.has(name)) return new Response(null, { status: 410 });
       inbox.push({ to: name, headers: o.headers, ...phones[name].open(o.body) });
@@ -37,5 +38,5 @@ export async function setup(t, start = Date.UTC(2027, 0, 9, 9)) {
   };
   const at = async (ms) => { time.now = ms; server.sweep(); await server.settled(); return inbox.splice(0); };
   const add = (name) => { phones[name] = phone(name); return phones[name].sub; };
-  return { time, call, inbox, at, add, gone, server };
+  return { letters, post, time, call, inbox, at, add, gone, server };
 }

@@ -261,7 +261,7 @@ Promotion is its own job: running stores, clubs, schools, workplaces, local cale
 
 Checked against the Rematch code on December 22, 2026.
 
-**Short answer:** Rematch is good for a **friends' 5K**. For a **community 5K** it now handles the guest list, timing and reminders, but you still need your own permit, insurance and signed waivers. It is **not ready to run a public race** alone.
+**Short answer:** Rematch is good for a **friends' 5K**. For a **community 5K** it now handles the guest list, timing and reminders, but you still need your own permit, insurance and a checked waiver. It is **not ready to run a public race** alone.
 
 ✅ does it · 🟡 partly · ❌ missing
 
@@ -278,7 +278,7 @@ Checked against the Rematch code on December 22, 2026.
 | Results and pace | ✅ | Places, times, pace, share card | No age groups or file to download |
 | Head count | 🟡 | "I'm here" check-in, and the host sees who hasn't finished | Check-in and race aren't linked. No "everyone is back" check |
 | Course | ❌ | A place and a text box | No map, turns, water or toilets |
-| **Waiver** | 🟡 | Public events ask people to accept a plain risk notice | It isn't a signed waiver, and no lawyer has checked it |
+| **Waiver** | 🟢 | The host turns one on, everyone signs on their phone, parents sign for children, and the host downloads the signatures | No lawyer has checked the starting words |
 | Emergency info | 🟡 | Safety card: exact address, AED, storm shelter, who's in charge, one-tap calls | Only public events ask runners for an emergency contact |
 | Weather | 🟡 | Checklist reminder the day before. The host can move or cancel and tell everyone | No forecast or automatic warnings |
 | Volunteers | 🟡 | Checklist reminders to find and brief helpers | No sign-up, jobs or shifts |
@@ -298,7 +298,7 @@ Checked against the Rematch code on December 22, 2026.
 
 ## What to build next, in order
 
-1. **A signed waiver.** Public events now collect a risk notice and an emergency contact, but a lawyer should check the wording.
+1. **A lawyer's check of the waiver.** Rematch collects signatures now, but the words are only a starting point.
 2. **Everyone's back:** who started, who finished, who's still out.
 3. **Course map:** upload a picture and mark start, turns, water and toilets.
 4. **Weather** on the invite, with heat and storm warnings.

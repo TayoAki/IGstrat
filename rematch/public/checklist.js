@@ -15,7 +15,7 @@ const ALL = [
   ['timer', 3, 120, 'Book chip timing', 'Phones are fine for fun. Use a timing company for awards or prize money.', 'race'],
   ['permit', 2, 60, 'Get the park’s permit', 'Ask about group size, fees and what isn’t allowed.'],
   ['insurance', 2, 60, 'Sort out insurance', 'The park or city may want a certificate that names them. Don’t assume home insurance covers it.'],
-  ['waiver', 2, 45, 'Have a waiver ready', 'For everyone, volunteers too. A parent signs for under-18s. Have a lawyer check it. This app doesn’t collect signatures.'],
+  ['waiver', 2, 45, 'Have a waiver ready', 'For everyone, volunteers too. A parent signs for under-18s. Turn it on below, and have a lawyer check the words.'],
   ['helpers', 2, 30, 'Find your helpers', 'Turns, crossings, water, check-in, finish and cleanup. Ask a few more than you need.'],
   ['medical', 2, 30, 'Arrange first aid', 'A trained person and an AED on site. Public races also need a plan with local EMS.'],
   ['neighbors', 3, 30, 'Tell the neighbors', 'Date, times, streets and a phone number.'],

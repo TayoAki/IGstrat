@@ -1,4 +1,4 @@
-import { pushState, subscription, turnOn } from './remind.js';
+import { mailOn, pushState, subscription, turnOn } from './remind.js';
 import {
   action, api, app, ask, avatar, busy, claimHost, closeSheets, coach, copy, field, forget, go, h, hero, icon, link as to, moment, qr,
   remember, shareLink, sheet, stats, store, swap, tabs, toast,
@@ -175,20 +175,21 @@ export function streakPage(code, missing) {
   }
   function reminders() {
     const s = pushState(saved().push);
-    if (s === 'on') return null;
+    if (s === 'on' || (group.me?.byEmail && group.me?.emailable)) return null;
+    const byMail = mailOn && h('button', { onclick: group.me?.emailable ? busy(async () => { await act('byemail', { on: true }); toast('Coach Rewind will email you.'); }) : () => go('/me') }, group.me?.emailable ? 'Email me instead' : 'Get them by email');
     const head = (title, ...rest) => h('section', { className: 'panel remind' }, coach('watch'), h('div', { className: 'stack' }, h('h2', {}, title), ...rest));
-    if (s === 'off') return head('Let me remind you', h('p', {}, 'I only check in when you’re not done, and your friends can nudge you.'), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on reminders'));
+    if (s === 'off') return head('Let me remind you', h('p', {}, 'I only check in when you’re not done, and your friends can nudge you.'), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on reminders'), byMail);
     if (s === 'install') return head('Want reminders?', h('p', {}, 'iPhones only allow them from the Home Screen:'), h('ol', { className: 'steps' },
-      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton());
-    if (s === 'blocked') return head('Reminders are blocked', h('p', {}, 'Allow notifications for this site in your phone or browser settings, then come back.'));
-    return head('No reminders here', h('p', {}, 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'));
+      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton(), byMail);
+    if (s === 'blocked') return head('Reminders are blocked', h('p', {}, 'Allow notifications for this site in your phone or browser settings, then come back.'), byMail);
+    return head('No reminders here', h('p', {}, 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'), byMail);
   }
   function reminderSheet() {
     const time = h('input', { type: 'time', required: true, value: group.me.remind || '18:00' }), daily = h('input', { type: 'checkbox', checked: !!group.me.remind }), friends = h('input', { type: 'checkbox', checked: group.me.friends });
     sheet('Reminders', h('form', { className: 'stack', onsubmit: busy(async () => { await act('remind', { remind: daily.checked ? time.value : null, friends: friends.checked }); closeSheets(); toast('Saved.'); }) },
       h('label', { className: 'check' }, daily, h('span', {}, 'Coach Rewind reminds me', h('small', {}, 'Only when I’m not done. He stops after three quiet days.'))), field('Remind me at', time),
       h('label', { className: 'check' }, friends, h('span', {}, 'Friends can nudge me', h('small', {}, 'And I hear when they finish, up to twice a day.'))), h('button', { className: 'primary' }, 'Save')),
-    h('button', { className: 'danger', onclick: disable }, 'Turn off on this phone'));
+    pushState(saved().push) === 'on' ? h('button', { className: 'danger', onclick: disable }, 'Turn off on this phone') : h('button', { className: 'danger', onclick: busy(async () => { await act('byemail', { on: false }); closeSheets(); toast('Reminder emails are off.'); }) }, 'Stop emailing me'));
   }
 
   // ---------- Host ----------
@@ -232,7 +233,7 @@ export function streakPage(code, missing) {
       me?.begun && h('section', {}, h('h2', {}, `Your ${group.days} days`), h('div', { className: 'cells', role: 'img', 'aria-label': `Day ${me.day} of ${group.days}` }, Array.from({ length: group.days }, (_, i) => h('i', { className: my.cells[i] || '' }))),
         h('p', { className: 'fine' }, group.rule === 'restart' ? 'Miss a day and the wall clears. Yesterday stays open until noon in case you forgot to tick it.' : 'Misses stay on the wall, and you keep going. Yesterday stays open until noon.')),
       !me && h('section', {}, h('h2', {}, 'The daily list'), h('ul', { className: 'rows ticks' }, group.tasks.map((t) => h('li', {}, h('i', { className: 'box' }), h('span', {}, t)))), h('p', { className: 'fine' }, `Miss a day: ${group.rule === 'restart' ? 'back to day 1' : 'you keep going, and the miss shows'}.`)),
-      h('div', { className: 'rows' }, me && pushState(saved().push) === 'on' && action('bell', 'Reminders', reminderSheet, my.remind ? `Every day at ${nice(my.remind)} if you’re not done` : 'Friends’ nudges only'),
+      h('div', { className: 'rows' }, me && (pushState(saved().push) === 'on' || (my.byEmail && my.emailable)) && action('bell', pushState(saved().push) === 'on' ? 'Reminders' : 'Reminders by email', reminderSheet, my.remind ? `Every day at ${nice(my.remind)} if you’re not done` : 'Friends’ nudges only'),
         group.host && !group.locked && action('pencil', 'Change the daily list', listSheet, 'Until someone ticks something'), group.host && action('settings-2', 'Group settings', settingsSheet),
         me && !group.host && action('x', 'Leave this group', ask('Leave and delete your streak?', () => act('remove'), 'Leave')), !group.host && action('plus', 'Start your own group', () => go('/streak'))),
       tabs('streak'),

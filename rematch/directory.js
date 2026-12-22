@@ -1,5 +1,6 @@
 // The public side: races and run clubs that chose to be listed, reports about them, and what the owner of the site can do.
 import { Problem, text } from './lib.js';
+import { kmBetween, lookup } from './cities.js';
 
 const HIDE_AT = 3; // reports from this many different people take a listing down until the owner looks
 export function makeDirectory({ q, db, limit, now, who, events, clubs }) {
@@ -7,12 +8,21 @@ export function makeDirectory({ q, db, limit, now, who, events, clubs }) {
   const tableOf = (kind) => { if (!['event', 'club'].includes(kind)) throw new Problem(400, 'Pick a listing.'); return `${kind}s`; };
   const find = (kind, c) => { const r = q(`SELECT * FROM ${tableOf(kind)} WHERE code = ? AND public = 1`).get(String(c)); if (!r) throw new Problem(404, 'That listing is gone.'); return r; };
 
+  const RADIUS = [16, 40, 80, 160, 400];
   function list(params) {
-    const like = `%${text(params.get('q') || '', 60, 'the search', false).replace(/[\\%_]/g, '\\$&')}%`, type = params.get('type') || 'all';
-    const races = type === 'clubs' ? [] : q(`SELECT code, name, kind, cover, starts, tz, city, cap, id FROM events WHERE public = 1 AND blocked = 0 AND status <> 'cancelled' AND starts > ? AND (name LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\') ORDER BY starts LIMIT 60`).all(now(), like, like)
-      .map(({ id, ...e }) => ({ ...e, going: q("SELECT COALESCE(SUM(1 + plus), 0) n FROM guests WHERE event_id = ? AND rsvp = 'yes'").get(id).n, by: q('SELECT name FROM guests WHERE event_id = ? AND host = 1').get(id)?.name ?? null }));
-    const groups = type === 'races' ? [] : q(`SELECT code, name, weekday, time, distance, city, (SELECT COUNT(*) FROM clubbers m WHERE m.club_id = clubs.id) members FROM clubs WHERE public = 1 AND blocked = 0 AND (name LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\') ORDER BY members DESC, name LIMIT 60`).all(like, like);
-    return { races, clubs: groups };
+    const words = text(params.get('q') || '', 60, 'the search', false), like = `%${words.replace(/[\\%_]/g, '\\$&')}%`, type = params.get('type') || 'all';
+    const lat = Number(params.get('lat') ?? NaN), lon = Number(params.get('lon') ?? NaN), here = Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null, asked = Number(params.get('within'));
+    // A place name also finds what's around it, not just listings that typed the same city.
+    const place = words ? lookup(words) : null, from = here || place, within = RADIUS.includes(asked) ? asked : 80;
+    const far = (r) => (from && r.lat != null ? Math.round(kmBetween(from, r) * 10) / 10 : null), match = (r) => r.hit === 1, close = (r) => r.km != null && r.km <= within;
+    const pick = (rows) => rows.map((r) => ({ ...r, km: far(r) })).filter((r) => (here ? close(r) && match(r) : match(r) || (place && close(r))));
+    const tidy = ({ id, lat: a, lon: b, hit, ...r }) => r, hit = `(name LIKE ? ESCAPE '\\' OR city LIKE ? ESCAPE '\\') hit`;
+    const near = (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9);
+    const races = type === 'clubs' ? [] : pick(q(`SELECT code, name, kind, cover, starts, tz, city, cap, id, lat, lon, ${hit} FROM events WHERE public = 1 AND blocked = 0 AND status <> 'cancelled' AND starts > ? ORDER BY starts LIMIT 3000`).all(like, like, now()))
+      .sort((a, b) => (here ? near(a, b) : 0)).slice(0, 60).map((e) => tidy({ ...e, going: q("SELECT COALESCE(SUM(1 + plus), 0) n FROM guests WHERE event_id = ? AND rsvp = 'yes'").get(e.id).n, by: q('SELECT name FROM guests WHERE event_id = ? AND host = 1').get(e.id)?.name ?? null }));
+    const groups = type === 'races' ? [] : pick(q(`SELECT id, code, name, weekday, time, distance, city, lat, lon, ${hit}, (SELECT COUNT(*) FROM clubbers m WHERE m.club_id = clubs.id) members FROM clubs WHERE public = 1 AND blocked = 0 ORDER BY members DESC, name LIMIT 3000`).all(like, like))
+      .sort((a, b) => (from ? near(a, b) : 0)).slice(0, 60).map(tidy);
+    return { races, clubs: groups, from: here ? 'you' : place?.label ?? null, within: from ? within : null };
   }
   function report(b, req) {
     limit(req, 'report', 10, 3_600_000);

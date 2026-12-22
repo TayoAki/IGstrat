@@ -69,7 +69,7 @@ A person is counted by browser, so someone who switches phones or clears their d
 - 75 HARD is someone else's brand. The app says "75-day challenge" on purpose.
 - Coach Rewind is an original character, not based on a real person. The name has not been checked for trademarks.
 - HYROX is a trademark. The app says "fitness race" on purpose.
-- No terms, privacy policy or waiver yet. Get those checked before opening it to the public.
+- No lawyer has read the terms, privacy page or starting waiver. Get them checked before opening it to the public.
 - The name "Rematch" is a placeholder. Its availability has not been checked.
 
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
@@ -82,4 +82,31 @@ Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach R
 - `public/consent.js`: the email wording. In US time zones, signing up is the yes. Everywhere else it's a tick box that starts empty. The words, date and choice are saved with each account.
 - `directory.js`: public races and clubs at `/find`. Three reports from different people hide a listing. `/stats` shows reports, hides or restores listings, and downloads the emails of people who agreed. No email is sent from here.
 - `blog.js`: the blog, privacy page, terms, `robots.txt` and `sitemap.xml`. Add an article to `POSTS`.
-- Set `CONTACT_EMAIL` to show a contact address on the privacy and terms pages.
+- Set `CONTACT_EMAIL` to show a contact address on the privacy and terms pages. Messages from `/contact` go there too. Without it, read them on `/stats`.
+
+## Turning on email
+
+Nothing sends, and no page offers email, until `RESEND_API_KEY` and `EMAIL_FROM` are both set.
+
+1. Make an account at [resend.com](https://resend.com) and add your web address as a sending domain. It gives you a few DNS records to copy to wherever you bought the address.
+2. Make an API key there that can only send.
+3. In Railway, open the service, then Variables, and add:
+
+| Variable | Example | What it's for |
+|---|---|---|
+| `RESEND_API_KEY` | `re_...` | Lets Rematch send. Keep it secret |
+| `EMAIL_FROM` | `Rematch <hi@yourdomain.com>` | Who emails come from |
+| `POSTAL_ADDRESS` | `PO Box 1, Austin, TX` | Shown on news emails. US law requires it, so news stays off without it |
+
+Then make an account with your own email and check that a code arrives.
+
+- **Codes** confirm an address or sign someone in. Ten minutes, five guesses, five an hour.
+- **Updates** go to people whose phone can't get messages, only after they confirm their address, at most 20 a day each.
+- **News** is written on `/stats` and goes only to people who agreed and confirmed.
+- Every email waits in the database first and is tried again if the service is busy.
+
+## Waivers, GPS and distance
+
+- Signatures keep the exact words, the names, the account email and the time. They stay when someone leaves or deletes their account, and go when the host deletes the event.
+- GPS runs on the runner's phone. Only the total distance is sent, never the route.
+- `cities.gz` is a trimmed city list from [GeoNames](https://www.geonames.org) (CC BY 4.0). Searching by distance never calls another company.

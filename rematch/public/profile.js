@@ -3,6 +3,7 @@ import { action, api, app, ask, avatar, busy, clock, closeSheets, copy, field, g
 import { plural, tz } from './live.js';
 import { WORDS, optsInBySigningUp } from './consent.js';
 import { RACES } from './races.js';
+import { mailOn, pushState, turnOn } from './remind.js';
 
 const SLOT = { race: 'entry', event: 'me', club: 'me', streak: 'member', board: 'member' }, PATH = { race: ['r', 'races'], event: ['e', 'events'], club: ['c', 'clubs'], streak: ['s', 'streaks'], board: ['b', 'boards'] };
 export const signedIn = () => !!store.get('person');
@@ -55,6 +56,7 @@ export function account(name) {
       const who = (own || name).value.trim(), { me } = await call('create', { name: who, email: email.value, phone: phone.value, news: news.checked, tz: tz() });
       store.set('person', me);
       store.set('name', who);
+      if (mailOn) queueMicrotask(() => toast('We emailed you a code. Add it under You to confirm your email.'));
     },
   };
 }
@@ -98,7 +100,22 @@ async function signIn() {
 function signInWays(done) {
   const code = h('input', { required: true, maxLength: 200, autocomplete: 'off', placeholder: 'Paste your code' });
   return [canPasskey() && h('button', { onclick: busy(async () => { await signIn(); done(); }) }, icon('shield'), 'Sign in with a passkey'),
-    h('form', { className: 'stack', onsubmit: busy(async () => { const { me } = await call('arrive', { token: code.value.trim().split('move=').at(-1) }); await arrive(me); done(); }) }, field('Or a sign-in code', code, 'Get one where you’re already signed in: You, then “Add another phone”.'), h('button', {}, 'Use the code'))];
+    h('form', { className: 'stack', onsubmit: busy(async () => { const { me } = await call('arrive', { token: code.value.trim().split('move=').at(-1) }); await arrive(me); done(); }) }, field('Or a sign-in code', code, 'Get one where you’re already signed in: You, then “Add another phone”.'), h('button', {}, 'Use the code')),
+    mailOn && h('button', { onclick: () => recoverSheet(done) }, icon('send'), 'Email me a code')].filter(Boolean);
+}
+// For a lost phone. Whoever can open the inbox can get back in.
+function recoverSheet(done) {
+  const email = h('input', { type: 'email', required: true, ...endsProperly, maxLength: 254, autocomplete: 'email' });
+  sheet('Sign in by email', h('form', { className: 'stack', onsubmit: busy(async () => { await call('recover', { email: email.value }); closeSheets(); codeSheet(email.value, done); }) }, field('Your email', email, 'The one on your account.'), h('button', { className: 'primary' }, 'Send me a code')));
+}
+const codeInput = () => h('input', { required: true, inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 12, pattern: '[0-9 ]{6,12}', placeholder: '123456' });
+function codeSheet(email, done) {
+  const code = codeInput(), use = async (pick) => {
+    const r = await call('recovered', { email, code: code.value, pick });
+    if (r.me) { closeSheets(); await arrive(r.me); return done(); }
+    sheet('Which one is you?', h('p', {}, 'This email has more than one account.'), ...r.choices.map((c) => h('button', { className: 'action pick', onclick: busy(() => use(c.code)) }, h('span', {}, c.name, h('small', {}, `Since ${new Date(c.since).toLocaleDateString()} · ${plural(c.things, 'race, club or group').replace(/groups$/, 'groups')}`)), icon('chevron-right'))));
+  };
+  sheet('Check your email', h('p', {}, `If ${email} has an account, a code is on its way. It works for 10 minutes. Look in spam too.`), h('form', { className: 'stack', onsubmit: busy(() => use()) }, field('Code', code), h('button', { className: 'primary' }, 'Sign in')));
 }
 const signInSheet = (why) => sheet('Sign in', why && h('p', {}, why), ...signInWays(() => { closeSheets(); dispatchEvent(new PopStateEvent('popstate')); }));
 export const codeButton = () => signedIn() && h('button', { onclick: busy(async () => { const { token } = await call('move'); await copy(token, 'Code copied. Paste it when you sign in, within 10 minutes.'); }) }, 'Copy my sign-in code');
@@ -158,7 +175,7 @@ function welcome() {
     legal(), tabs('me'),
   ], false);
 }
-export const legal = () => h('p', { className: 'fine legal' }, [['/blog', 'Blog'], ['/privacy', 'Privacy and cookies'], ['/terms', 'Terms']].map(([href, label]) => h('a', { href }, label)));
+export const legal = () => h('p', { className: 'fine legal' }, [['/blog', 'Blog'], ['/privacy', 'Privacy and cookies'], ['/terms', 'Terms'], ['/contact', 'Contact']].map(([href, label]) => h('a', { href }, label)));
 
 function draw(me) {
   const redo = async (body) => draw(await call('edit', body));
@@ -166,7 +183,7 @@ function draw(me) {
   const rename = () => { const input = h('input', { required: true, maxLength: 30, value: me.name }); sheet('Change your name', h('form', { className: 'stack', onsubmit: busy(async () => { await redo({ name: input.value }); store.set('name', input.value.trim()); closeSheets(); }) }, field('Your name', input, 'Names already on start lists stay as they are.'), h('button', { className: 'primary' }, 'Save'))); };
   const contact = () => {
     const email = h('input', { type: 'email', required: true, ...endsProperly, maxLength: 254, value: me.email }), phone = h('input', { type: 'tel', maxLength: 20, value: me.phone });
-    sheet('Email and phone', h('form', { className: 'stack', onsubmit: busy(async () => { await redo({ email: email.value, phone: phone.value }); closeSheets(); toast('Saved.'); }) }, field('Email', email), field('Phone (optional)', phone), h('button', { className: 'primary' }, 'Save')));
+    sheet('Email and phone', h('form', { className: 'stack', onsubmit: busy(async () => { await redo({ email: email.value, phone: phone.value }); closeSheets(); toast(me.mail && email.value.trim().toLowerCase() !== me.email ? 'Saved. We sent a code to your new email.' : 'Saved.'); }) }, field('Email', email), field('Phone (optional)', phone), h('button', { className: 'primary' }, 'Save')));
   };
   const toggle = (key) => async (e) => { try { await redo({ [key]: e.target.checked }); } catch (err) { e.target.checked = me[key]; toast(err.message); } };
   const addPhone = busy(async () => {
@@ -174,17 +191,35 @@ function draw(me) {
     sheet('Add another phone', h('p', {}, 'Scan this with your other phone. It works once, for 10 minutes.'), qr(url, 'QR code to sign in on another phone'), h('button', { onclick: busy(() => copy(url, 'Link copied. Send it only to yourself.')) }, 'Copy the link instead'), h('p', { className: 'fine' }, 'Anyone who opens it gets your profile, so don’t share it.'));
   });
   const passkey = busy(async () => { await savePasskey(me); draw(await call('view')); });
-  const alone = !me.passkeys && me.phones < 2;
+  const alone = !me.passkeys && me.phones < 2 && !(me.mail && me.confirmed);
+  const confirmPanel = () => {
+    const code = codeInput();
+    code.dataset.keep = 'code';
+    return h('section', { className: 'panel' }, h('h2', {}, 'Confirm your email'), h('p', {}, `Type the code we sent to ${me.email}. Then you can get back in if you lose this phone, and get updates by email.`),
+      h('form', { className: 'stack', onsubmit: busy(async () => { draw(await call('confirm', { code: code.value })); toast('Email confirmed.'); }) }, field('Code', code), h('button', { className: 'primary' }, 'Confirm')),
+      h('button', { onclick: busy(async () => { await call('sendcode'); toast('Sent. Look in spam too.'); }) }, 'Send a new code'), h('button', { onclick: contact }, 'Change my email'));
+  };
+  // Proof, on this phone, that messages arrive.
+  const tryPush = busy(async () => {
+    const s = pushState(true);
+    if (s === 'install') return sheet('One step first', h('p', {}, 'iPhones only allow messages from the Home Screen:'), h('ol', { className: 'steps' }, ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton());
+    if (s === 'unsupported') throw new Error('This browser can’t show messages. Use Chrome, or Safari on an iPhone.');
+    if (s === 'blocked') throw new Error('Messages are blocked. Allow notifications for this site in your browser settings.');
+    await call('test', { sub: (await turnOn()).toJSON() });
+    sheet('Did it pop up?', h('p', {}, 'It should arrive within a few seconds. If it did, this phone works. Turn messages on inside each race, club or streak you want to hear from.'), h('p', { className: 'fine' }, 'Nothing? Check that Do Not Disturb is off, and that your phone lets this browser show notifications.'), h('button', { onclick: closeSheets }, 'OK'));
+  });
   swap([
     h('header', { className: 'you' }, h('button', { className: 'facebtn', 'aria-label': me.pic ? 'Change your photo' : 'Add a photo', onclick: () => file.click() }, avatar(me.name, me), h('i', { className: 'pencil' }, icon('pencil'))), h('div', {}, h('h1', {}, me.name), h('p', { className: 'fine' }, since(me))), file),
     totals(me),
+    me.mail && !me.confirmed && confirmPanel(),
     alone && h('section', { className: 'panel' }, h('h2', {}, 'Don’t lose it'), h('p', {}, canPasskey() ? 'Save a passkey, and you can sign in again with your face, fingerprint or PIN.' : 'Your profile is only on this phone. Add another one so you can’t lose it.'), canPasskey() ? h('button', { className: 'primary', onclick: passkey }, icon('shield'), 'Save a passkey') : h('button', { className: 'primary', onclick: addPhone }, 'Add another phone')),
     bestRows(me), prizes(me),
     h('section', {}, h('h2', {}, 'Your races'), me.races.length ? h('ul', { className: 'rows' }, me.races.slice(0, 30).map((r) => h('a', { className: 'action', href: `/r/${r.code}`, onclick: to(`/r/${r.code}`) }, h('span', {}, r.name, h('small', {}, `${new Date(r.at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })} · ${ordinal(r.place)} of ${r.of}`)), h('time', {}, clock(r.ms, true)), icon('chevron-right')))) : h('p', {}, 'Your finishes show up here after your first race.')),
     (me.clubs.length || me.streaks.length) > 0 && h('section', {}, h('h2', {}, 'Your groups'), h('div', { className: 'rows' }, me.clubs.map((c) => action('users', c.name, () => go(`/c/${c.code}`), plural(c.runs, 'run'))), me.streaks.map((s) => action('flame', s.name, () => go(`/s/${s.code}`), 'Streak group')))),
     h('section', {}, h('h2', {}, 'Settings'), h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: me.open, onchange: toggle('open') }), h('span', {}, 'Show my results to others', h('small', {}, 'Best times, wins and badges. Never which races or clubs, or where.'))),
       h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: me.news, onchange: toggle('news') }), h('span', {}, WORDS.box)),
-      h('div', { className: 'rows' }, action('pencil', 'Change my name', rename), action('send', 'Email and phone', contact, me.email), me.pic && action('x', 'Remove my photo', () => redo({ photo: null }).catch((e) => toast(e.message))), action('qr-code', 'Add another phone', addPhone, `Signed in on ${plural(me.phones, 'phone')}`), canPasskey() && !alone && action('shield', me.passkeys ? 'Add another passkey' : 'Save a passkey', passkey, 'Sign in with your face, fingerprint or PIN'),
+      me.mail && h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: me.alerts, onchange: toggle('alerts') }), h('span', {}, 'Email me when my plans change', h('small', {}, me.confirmed ? 'Only when your phone can’t get messages.' : 'Starts when you confirm your email.'))),
+      h('div', { className: 'rows' }, action('pencil', 'Change my name', rename), action('send', 'Email and phone', contact, me.mail ? `${me.email} · ${me.confirmed ? 'Confirmed' : 'Not confirmed'}` : me.email), action('bell', 'Send me a test message', tryPush, 'Check that this phone gets them'), me.pic && action('x', 'Remove my photo', () => redo({ photo: null }).catch((e) => toast(e.message))), action('qr-code', 'Add another phone', addPhone, `Signed in on ${plural(me.phones, 'phone')}`), canPasskey() && !alone && action('shield', me.passkeys ? 'Add another passkey' : 'Save a passkey', passkey, 'Sign in with your face, fingerprint or PIN'),
         me.phones > 1 && action('x', 'Sign out my other phones', ask('Sign out everywhere except this phone?', async () => draw(await call('signout', { everywhere: true })), 'Sign out the others')),
         action('x', 'Sign out', ask(alone ? 'You have no passkey, so you can’t get this profile back. Sign out anyway?' : 'Sign out on this phone? Your races stay on your profile.', async () => { await sync(true); await call('signout'); leave(); welcome(); }, 'Sign out')),
         action('x', 'Delete my account', ask('Delete your account, email and photo? Your name and times stay in the races you ran. You can’t undo this.', async () => { await call('delete'); store.del('person'); store.del('synced'); welcome(); }, 'Delete my account')))),

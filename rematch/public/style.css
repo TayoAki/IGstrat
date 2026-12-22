@@ -414,3 +414,11 @@ main:has(> .tabs):not(:has(.rail)) .hero { min-height: 230px; }
   main:has(> section > .rail) .hero { min-height: 420px; }
   .rail { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; }
 }
+
+/* ---------- Waivers, GPS and finding what's near ---------- */
+.legalese { white-space: pre-line; max-height: 42vh; overflow: auto; background: #fff; color: #14160f; border-radius: 12px; padding: 16px; font-size: 15px; }
+.signature { font-style: italic; font-size: 20px; }
+.signed { display: flex; align-items: center; gap: 10px; } .signed span { flex: 1; } .signed .icon { color: var(--bib); }
+.nearby { display: flex; gap: 10px; } .nearby > * { flex: 1; min-width: 0; }
+#gps { text-align: center; min-height: 24px; }
+.gps.ok { color: var(--bib); } .gps.short { color: var(--bad); }

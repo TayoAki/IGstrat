@@ -1,6 +1,7 @@
 // Run clubs: one permanent page. Each week's run is made for you as an invite, and turning up is counted.
 import { DAY, Problem, code, hash, holds, addKey, local, text, token, zone } from './lib.js';
 import { LEADER, when } from './events.js';
+import { lookup } from './cities.js';
 
 const HOUR = 3_600_000;
 // Everything is free in beta. A paid plan for bigger clubs would lower this and check the plan in add().
@@ -37,7 +38,9 @@ export function makeClubs({ db, q, limit, now, who, events }) {
     CREATE INDEX IF NOT EXISTS awards_club ON awards(club_id);
     CREATE INDEX IF NOT EXISTS clubbers_club ON clubbers(club_id);
   `);
-  for (const [column, type] of [['public', 'INTEGER NOT NULL DEFAULT 0'], ['blocked', 'INTEGER NOT NULL DEFAULT 0'], ['city', "TEXT NOT NULL DEFAULT ''"]]) if (!q('PRAGMA table_info(clubs)').all().some((c) => c.name === column)) db.exec(`ALTER TABLE clubs ADD COLUMN ${column} ${type}`);
+  for (const [column, type] of [['public', 'INTEGER NOT NULL DEFAULT 0'], ['blocked', 'INTEGER NOT NULL DEFAULT 0'], ['city', "TEXT NOT NULL DEFAULT ''"], ['lat', 'REAL'], ['lon', 'REAL'], ['waiver', 'TEXT']]) if (!q('PRAGMA table_info(clubs)').all().some((c) => c.name === column)) db.exec(`ALTER TABLE clubs ADD COLUMN ${column} ${type}`);
+  events.waivers.membersReady();
+  for (const c of q("SELECT id, city FROM clubs WHERE public = 1 AND lat IS NULL AND city <> ''").all()) { const at = lookup(c.city); if (at) q('UPDATE clubs SET lat = ?, lon = ? WHERE id = ?').run(at.lat, at.lon, c.id); }
   const read = (c) => ({ ...c, groups: JSON.parse(c.groups) });
   const find = (c) => {
     const club = q('SELECT * FROM clubs WHERE code = ?').get(c);
@@ -69,7 +72,7 @@ export function makeClubs({ db, q, limit, now, who, events }) {
     if (live) return events.find(live.code);
     const last = q('SELECT MAX(starts) t FROM events WHERE club_id = ?').get(c.id).t ?? 0;
     const before = q('SELECT safety FROM events WHERE club_id = ? AND place = ? ORDER BY starts DESC LIMIT 1').get(c.id, c.place)?.safety; // same place, same card
-    return events.insert({ safety: before && JSON.parse(before), host_hash: c.host_hash, club_id: c.id, kind: 'run', name: c.name, cover: 'run', tone: c.tone, starts: nextSlot(c.tz, c.weekday, c.time, Math.max(last, now())), tz: c.tz, place: c.place, hide: 0,
+    return events.insert({ safety: before && JSON.parse(before), waiver: c.waiver, host_hash: c.host_hash, club_id: c.id, kind: 'run', name: c.name, cover: 'run', tone: c.tone, starts: nextSlot(c.tz, c.weekday, c.time, Math.max(last, now())), tz: c.tz, place: c.place, hide: 0,
       details: [c.distance, c.about].filter(Boolean).join('. '), cap: null, groups: c.groups });
   }
 
@@ -93,7 +96,7 @@ export function makeClubs({ db, q, limit, now, who, events }) {
     const [id, key] = String(req.headers['x-member'] || '').split('.'), e = next(c);
     const members = q('SELECT * FROM clubbers WHERE club_id = ? ORDER BY id').all(c.id), me = members.find((m) => m.id === Number(id) && owns(m, key));
     const runs = attendance(c), awards = q('SELECT id, member_id member, title, emblem, note, at FROM awards WHERE club_id = ? ORDER BY id DESC').all(c.id), host = isHost(c, req);
-    const phones = host && new Set(q("SELECT DISTINCT who FROM psubs WHERE who IN (SELECT 'm' || id FROM clubbers WHERE club_id = ?)").all(c.id).map((s) => s.who));
+    const phones = host && new Set([...q("SELECT DISTINCT who FROM psubs WHERE who IN (SELECT 'm' || id FROM clubbers WHERE club_id = ?)").all(c.id).map((s) => s.who), ...members.map((m) => `m${m.id}`).filter(events.emailable)]);
     const going = q("SELECT id, member_id, name, plus, pace, rsvp, here FROM guests WHERE event_id = ? AND rsvp <> 'no' ORDER BY rsvp DESC, at").all(e.id), my = me && q('SELECT * FROM guests WHERE event_id = ? AND member_id = ?').get(e.id, me.id);
     // People who found it in the directory see how many are in, not who.
     const inside = !c.public || host || !!me;
@@ -105,8 +108,8 @@ export function makeClubs({ db, q, limit, now, who, events }) {
       off: q("SELECT starts FROM events WHERE club_id = ? AND status = 'cancelled' AND starts > ? AND starts < ? ORDER BY starts").all(c.id, now(), e.starts).map((x) => x.starts),
       posts: q('SELECT id, body, at FROM clubposts WHERE club_id = ? ORDER BY id DESC LIMIT 10').all(inside ? c.id : 0), awards: inside ? awards : [],
       members: (inside ? members : []).map((m) => ({ id: m.id, name: m.name, face: faces.get(m.id), pace: m.pace, runs: runs.get(m.id)?.n || 0, host: m.host, badges: BADGES.filter((n) => n <= (runs.get(m.id)?.n || 0)), ...(host && { last: runs.get(m.id)?.last ?? null, joined: m.at, phone: phones.has(`m${m.id}`) }) })),
-      ...(host && { limit: MAX_MEMBERS, groupsOf: Object.fromEntries(Object.keys(GROUPS).map((g) => { const list = audience(c, g); return [g, { people: list.length, phones: list.filter((m) => phones.has(`m${m.id}`)).length }]; })) }),
-      me: me ? { id: me.id, name: me.name, pace: me.pace, rsvp: my?.rsvp ?? null, plus: my?.plus ?? 0, guest: my?.id ?? null, here: !!my?.here, runs: runs.get(me.id)?.n || 0, next: BADGES.find((n) => n > (runs.get(me.id)?.n || 0)) ?? null } : null,
+      ...(host && { waiver: c.waiver, limit: MAX_MEMBERS, groupsOf: Object.fromEntries(Object.keys(GROUPS).map((g) => { const list = audience(c, g); return [g, { people: list.length, phones: list.filter((m) => phones.has(`m${m.id}`)).length }]; })) }),
+      me: me ? { id: me.id, name: me.name, pace: me.pace, rsvp: my?.rsvp ?? null, plus: my?.plus ?? 0, guest: my?.id ?? null, here: !!my?.here, emailed: events.emailable(`m${me.id}`), unsigned: my ? events.waivers.left(e, my) : 0, runs: runs.get(me.id)?.n || 0, next: BADGES.find((n) => n > (runs.get(me.id)?.n || 0)) ?? null } : null,
     };
   }
 
@@ -171,7 +174,16 @@ export function makeClubs({ db, q, limit, now, who, events }) {
     publish(c, b, req) {
       needHost(c, req);
       if (b.on !== true) return void q('UPDATE clubs SET public = 0 WHERE id = ?').run(c.id);
-      q('UPDATE clubs SET public = 1, city = ? WHERE id = ?').run(text(b.city, 60, 'the city'), c.id);
+      const city = text(b.city, 60, 'the city'), at = lookup(city);
+      q('UPDATE clubs SET public = 1, city = ?, lat = ?, lon = ? WHERE id = ?').run(city, at?.lat ?? null, at?.lon ?? null, c.id);
+      return { mapped: !!at };
+    },
+    // One waiver for every run. Members sign it once a year, or when the words change.
+    waiver(c, b, req) {
+      needHost(c, req);
+      const body = b.body === null ? null : events.waivers.words(b.body);
+      q('UPDATE clubs SET waiver = ? WHERE id = ?').run(body, c.id);
+      for (const e of q("SELECT code FROM events WHERE club_id = ? AND starts > ? AND status <> 'cancelled'").all(c.id, now() - 6 * HOUR)) events.actions.waiver(events.find(e.code), { body }, LEADER);
     },
     // Skip a week: the run is cancelled and the page moves on to the one after.
     skip(c, b, req) { needHost(c, req); events.actions.cancel(next(c), {}, LEADER); },
@@ -181,7 +193,7 @@ export function makeClubs({ db, q, limit, now, who, events }) {
       const body = text(b.body, 280, 'a message'), to = audience(c, b.group || 'all');
       // Only messages for everyone go on the club page.
       if ((b.group || 'all') === 'all') q('INSERT INTO clubposts (club_id, body, at) VALUES (?,?,?)').run(c.id, body, now());
-      const phones = to.filter((m) => q('SELECT 1 FROM psubs WHERE who = ?').get(`m${m.id}`));
+      const phones = to.filter((m) => q('SELECT 1 FROM psubs WHERE who = ?').get(`m${m.id}`) || events.emailable(`m${m.id}`));
       for (const m of phones) events.tell(`m${m.id}`, c.name, body, `/c/${c.code}`, `${c.code}:update`);
       return { people: to.length, phones: phones.length };
     },
@@ -224,13 +236,16 @@ export function makeClubs({ db, q, limit, now, who, events }) {
 
   // The night before, ask members who haven't answered. People who are going get the event's own reminder.
   function sweep() {
-    for (const row of q("SELECT DISTINCT c.* FROM clubs c JOIN clubbers m ON m.club_id = c.id JOIN psubs s ON s.who = 'm' || m.id").all()) {
+    for (const row of q('SELECT * FROM clubs').all()) {
       const c = read(row), t = local(c.tz, now());
       if (t.mins < 1080 || t.mins >= 1200) continue;
       const e = next(c), day = local(c.tz, e.starts).today;
       if (Date.parse(day) - Date.parse(t.today) !== DAY) continue;
       const count = q("SELECT COUNT(*) n FROM guests WHERE event_id = ? AND rsvp = 'yes'").get(e.id).n;
+      const seen = attendance(c);
       for (const m of everyone(c)) {
+        // By email, only people who've been around lately. A quiet club shouldn't write to anyone every week.
+        if (!q('SELECT 1 FROM psubs WHERE who = ?').get(`m${m.id}`) && (!events.emailable(`m${m.id}`) || Math.max(m.at, seen.get(m.id)?.last ?? 0) < now() - 28 * DAY)) continue;
         if (q('SELECT 1 FROM guests WHERE event_id = ? AND member_id = ?').get(e.id, m.id) || !once(`${e.id}:ask:${m.id}`)) continue;
         events.tell(`m${m.id}`, `${c.name} tomorrow. You in?`, `${when(e.starts, c.tz)} at ${e.place}. ${count} going so far.`, `/c/${c.code}`, `${c.code}:ask`);
       }

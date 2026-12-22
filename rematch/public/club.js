@@ -1,6 +1,8 @@
 import { chosen, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import { action, api, ask, avatar, busy, closeSheets, copy, countdown, field, go, h, hero, icon, link as to, moment, qr, shareLink, sheet, stats, store, swap, tabs, toast, when } from './ui.js';
 import { account } from './profile.js';
+import { mailOn } from './remind.js';
+import { hostWaiver } from './waiver.js';
 import { publishSheet, reportSheet } from './find.js';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -65,7 +67,8 @@ export function clubPage(code, missing) {
     return h('section', {}, h('h2', {}, 'Next run'), c.off.length > 0 && h('p', { className: 'fine' }, `No run on ${c.off.map(short).join(', ')}.`),
       h('div', { className: 'facts' }, h('p', {}, icon('calendar'), `${when(r.starts)} · ${countdown(r.starts)}`), h('p', {}, icon('map-pin'), r.place), c.distance && h('p', {}, icon('flame'), c.distance)),
       me && h('div', { className: 'rsvp', role: 'group', 'aria-label': 'Are you running?' }, [['yes', '🏃', 'I’m in'], ['maybe', '🤔', 'Maybe'], ['no', '😴', 'Not this week']].map(([k, face, label]) => h('button', { 'aria-pressed': String(me.rsvp === k), onclick: rsvp(k) }, h('i', { 'aria-hidden': 'true' }, face), label))),
-      me?.rsvp === 'yes' && day && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => {
+      me?.unsigned > 0 && h('div', { className: 'panel stack' }, h('p', {}, 'The club needs a signed waiver before you check in.'), h('button', { className: 'primary', onclick: openRun }, icon('pencil'), 'Read and sign')),
+      me?.rsvp === 'yes' && day && !me.unsigned && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => {
         await api(`/events/${r.code}/here`, { body: { id: me.guest, key: it.saved().me.key, on: !me.here } });
         await it.load();
         cheer();
@@ -102,7 +105,7 @@ export function clubPage(code, missing) {
     sheet(m.name, stats([['Runs', m.runs], ['Awards', won.length], c.host ? ['Last run', m.last ? short(m.last) : 'None yet'] : ['Pace', m.pace || 'Any']]),
       (m.badges.length > 0 || won.length > 0) && h('div', { className: 'badges' }, won.map(prize), m.badges.toReversed().map((n) => badge(n))),
       c.host && won.length > 0 && h('ul', { className: 'rows' }, won.map((a) => h('li', {}, icon(a.emblem), h('span', {}, a.title, a.note && h('small', {}, a.note)), h('button', { className: 'round', 'aria-label': `Take back ${a.title}`, onclick: ask(`Take back “${a.title}”?`, () => act('unaward', { award: a.id }), 'Take it back') }, icon('x'))))),
-      c.host && h('p', { className: 'fine' }, `Joined ${short(m.joined)}${m.pace ? `, runs ${m.pace}` : ''}. ${m.phone ? 'Gets your messages on their phone.' : 'Hasn’t turned on messages.'}`),
+      c.host && h('p', { className: 'fine' }, `Joined ${short(m.joined)}${m.pace ? `, runs ${m.pace}` : ''}. ${m.phone ? 'Gets your messages.' : 'Hasn’t turned on messages.'}`),
       c.host && h('button', { className: 'primary', onclick: () => { top(); awardSheet(m); } }, icon('medal'), 'Give an award'),
       c.host && m.host !== 1 && h('button', { onclick: ask(m.host ? `Stop ${m.name} helping to lead?` : `Let ${m.name} help lead? They can message everyone, give awards and remove people.`, () => act('lead', { member: m.id, on: !m.host }), m.host ? 'Stop' : 'Make co-leader', false) }, m.host ? 'Remove as co-leader' : 'Make co-leader'),
       c.host && m.host !== 1 && m.id !== c.me?.id && h('button', { className: 'danger', onclick: ask(`Remove ${m.name} and their awards?`, () => act('remove', { member: m.id }), 'Remove') }, 'Remove from the club'));
@@ -120,13 +123,13 @@ export function clubPage(code, missing) {
   function blastSheet() {
     const g = club().groupsOf, label = { all: 'Everyone', going: 'Running this week', quiet: 'Haven’t answered', away: 'Not seen in 3 weeks' }, area = h('textarea', { required: true, maxLength: 280, rows: 4, placeholder: 'Rain or shine, we’re on. Coffee after.' });
     const to = h('select', { onchange: () => tell() }, Object.entries(label).map(([k, l]) => h('option', { value: k }, `${l} (${g[k].people})`))), reach = h('p', { className: 'fine' });
-    const tell = () => { const x = g[to.value]; reach.textContent = `${!x.people ? 'Nobody fits this right now.' : !x.phones ? 'None of them have turned on messages yet, so you’ll get a link to share instead.' : `${plural(x.phones, 'phone')} will buzz.${x.people > x.phones ? ` The other ${x.people - x.phones} haven’t turned on messages.` : ''}`}${to.value === 'all' ? ' It also goes on the club page.' : ''}`; };
+    const tell = () => { const x = g[to.value]; reach.textContent = `${!x.people ? 'Nobody fits this right now.' : !x.phones ? 'Nobody here can get messages yet, so you’ll get a link to share instead.' : `${x.phones} of ${x.people} will get it on their phone${mailOn ? ' or by email' : ''}.`}${to.value === 'all' ? ' It also goes on the club page.' : ''}`; };
     tell();
     sheet('Send a message', h('form', { className: 'stack', onsubmit: busy(async () => {
       const body = area.value, r = await act('update', { body, group: to.value });
       closeSheets();
-      if (r.phones === r.people) return toast(`Sent to ${plural(r.phones, 'phone')}.`);
-      sheet(r.phones ? `Sent to ${plural(r.phones, 'phone')}` : 'Now share it yourself', h('p', {}, `${plural(r.people - r.phones, 'member')} ${r.people - r.phones === 1 ? 'hasn’t' : 'haven’t'} turned on messages yet. Send it to your group chat so they see it.`), h('button', { className: 'primary', onclick: shareLink(club().name, body, link) }, icon('share'), 'Share it'), h('button', { onclick: closeSheets }, 'Done'));
+      if (r.phones === r.people) return toast(`Sent to ${r.phones === 1 ? '1 person' : `${r.phones} people`}.`);
+      sheet(r.phones ? `Sent to ${r.phones === 1 ? '1 person' : `${r.phones} people`}` : 'Now share it yourself', h('p', {}, `${plural(r.people - r.phones, 'member')} ${r.people - r.phones === 1 ? 'hasn’t' : 'haven’t'} turned on messages yet. Send it to your group chat so they see it.`), h('button', { className: 'primary', onclick: shareLink(club().name, body, link) }, icon('share'), 'Share it'), h('button', { onclick: closeSheets }, 'Done'));
     }) }, field('Who gets it', to), field('Message', area), reach, h('button', { className: 'primary' }, icon('send'), 'Send it')));
   }
   function editSheet() {
@@ -135,7 +138,7 @@ export function clubPage(code, missing) {
   }
   const settings = () => sheet('Club settings', h('p', {}, `${club().members.length} of ${club().limit} members. Free while we’re in beta.`),
     it.saved().hostKey && [h('button', { onclick: busy(() => copy(`${link}#host=${it.saved().hostKey}`, 'Leader link copied. Keep it private.')) }, 'Copy my leader link'), h('p', { className: 'fine' }, 'Use it to run the club from another phone. For helpers, make them a co-leader instead.'),
-      h('button', { className: 'danger', onclick: ask('Delete the club, its runs and all awards? You can’t undo this.', async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the club')].flat());
+      h('button', { className: 'danger', onclick: ask('Delete the club, its runs, awards and any signed waivers? You can’t undo this.', async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the club')].flat());
 
   // ---------- Page ----------
   function page(c) {
@@ -148,8 +151,8 @@ export function clubPage(code, missing) {
       c.posts.length > 0 && h('ul', { className: 'feed' }, c.posts.slice(0, 3).map((p) => h('li', { className: 'loud' }, h('div', {}, h('small', {}, `From the leaders, ${short(p.at)}`), p.body), c.host && h('button', { className: 'round', 'aria-label': 'Delete this message', onclick: ask('Delete this message?', () => act('unpost', { post: p.id }), 'Delete') }, icon('x'))))),
       nextRun(),
       me && it.reminders('Never miss a run', 'I’ll pass on messages from your club and check if you’re in the night before.'),
-      c.host && h('section', {}, h('h2', {}, 'Lead the club'), h('div', { className: 'rows' }, action('send', 'Send a message', blastSheet, `Everyone, or just who you pick. ${plural(c.groupsOf.all.phones, 'phone')} can get them`), action('medal', 'Members and awards', membersSheet, 'Tap someone to give an award or a role'),
-        action('calendar', 'Skip the next run', ask(`Cancel ${when(c.run.starts)}? Everyone who answered gets a message.`, () => act('skip'), 'Skip it')), action('pencil', 'Change the club', editSheet, 'Day, time, place and pace groups'), action('map-pin', c.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'club', act, data: club() }), c.public ? `Listed under ${c.city}` : 'Let anyone find it and join'), action('settings-2', 'Club settings', settings))),
+      c.host && h('section', {}, h('h2', {}, 'Lead the club'), h('div', { className: 'rows' }, action('send', 'Send a message', blastSheet, `Everyone, or just who you pick. ${c.groupsOf.all.phones} of ${c.groupsOf.all.people} can get them`), action('medal', 'Members and awards', membersSheet, 'Tap someone to give an award or a role'),
+        action('calendar', 'Skip the next run', ask(`Cancel ${when(c.run.starts)}? Everyone who answered gets a message.`, () => act('skip'), 'Skip it')), action('pencil', 'Change the club', editSheet, 'Day, time, place and pace groups'), action('map-pin', c.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'club', act, data: club() }), c.public ? `Listed under ${c.city}` : 'Let anyone find it and join'), action('pencil', c.waiver ? 'Waiver' : 'Ask for a signed waiver', () => hostWaiver({ kind: 'club', act, data: club() }), c.waiver ? 'Members sign it once a year' : 'Members sign on their phones'), action('settings-2', 'Club settings', settings))),
       mine && h('section', {}, h('h2', {}, `Your badges: ${plural(me.runs, 'run')}`), h('div', { className: 'badges' }, won.map(prize), mine.badges.toReversed().map((n) => badge(n)), me.next && badge(me.next, false)), h('p', { className: 'fine' }, 'Check in at each run to count it.')),
       c.awards.length > 0 && h('section', {}, h('h2', {}, 'Latest awards'), h('ul', { className: 'rows' }, c.awards.slice(0, 4).map((a) => h('li', {}, h('i', { className: 'emblem' }, icon(a.emblem)), h('span', {}, a.title, h('small', {}, `${named.get(a.member)}${a.note ? `: ${a.note}` : ''}`)))))),
       (me || !c.public || c.host) && h('section', {}, h('h2', {}, 'Members'), h('ul', { className: 'rows' }, ranked().slice(0, 8).map(memberRow)), c.members.length > 8 && h('button', { onclick: membersSheet }, `See all ${c.members.length}`)),

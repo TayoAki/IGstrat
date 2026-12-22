@@ -2,6 +2,7 @@ import { SIZES } from './checklist.js';
 import { COURSES, coursesFor } from './courses.js';
 import { RACES, isRace } from './races.js';
 import { account, face } from './profile.js';
+import { download, hostWaiver, waiverPanel } from './waiver.js';
 import { publishSheet, reportSheet } from './find.js';
 import { chosen, coverPicker, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import {
@@ -126,7 +127,8 @@ export function eventPage(code, missing) {
   const daysLeft = () => (ev().starts - Date.now()) / 86_400_000;
   const due = (x) => { const d = daysLeft() - x.days; return d < 1 ? (x.days < 1 ? 'On the day' : 'Do this now') : `By ${new Date(ev().starts - x.days * 86_400_000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`; };
   const item = (x, after) => h('li', { className: 'todo' }, h('label', {}, h('input', { type: 'checkbox', checked: x.done, onchange: async (e) => { try { await act('todo', { item: x.id, on: e.target.checked }); after?.(); } catch (err) { e.target.checked = x.done; toast(err.message); } } }),
-    h('span', {}, x.title, h('small', {}, x.why), !x.done && h('small', { className: 'due' }, due(x)))), x.id === 'card' && !x.done && h('button', { className: 'mini', type: 'button', onclick: safetySheet }, 'Fill in'));
+    h('span', {}, x.title, h('small', {}, x.why), !x.done && h('small', { className: 'due' }, due(x)))), ['card', 'waiver'].includes(x.id) && !x.done && h('button', { className: 'mini', type: 'button', onclick: x.id === 'card' ? safetySheet : waivers }, x.id === 'card' ? 'Fill in' : 'Turn on'));
+  const waivers = () => hostWaiver({ kind: 'event', act, data: ev() });
   const sizeSheet = () => sheet('How big is it?', ...Object.entries(SIZES).map(([k, s]) => h('button', { className: 'action pick', 'aria-pressed': String(ev().size === k), onclick: busy(async () => { await act('size', { size: k }); closeSheets(); }) }, h('span', {}, s.label, h('small', {}, s.note)), icon('chevron-right'))));
   const allSheet = () => sheet('The whole list', h('ul', { className: 'rows' }, ev().todo.map((x) => item(x))), h('button', { onclick: () => { closeSheets(); sizeSheet(); } }, `Size: ${SIZES[ev().size].label}. Change it`));
   function checklist(e) {
@@ -151,7 +153,7 @@ export function eventPage(code, missing) {
 
   // ---------- People ----------
   const swatch = (g) => g.team != null && h('i', { className: `swatch t${g.team}`, role: 'img', 'aria-label': `${ev().teams[g.team].name} team` });
-  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, face(g), h('span', {}, g.name, (g.plus > 0 || g.pace || g.here || g.host || g.sos) && h('small', {}, [g.sos && `Call ${g.sos.name} ${g.sos.phone}`, g.host && 'Host', g.plus > 0 && (g.names.some(Boolean) ? `Bringing ${g.names.filter(Boolean).join(', ')}${g.plus > g.names.filter(Boolean).length ? ` + ${g.plus - g.names.filter(Boolean).length}` : ''}` : `Bringing ${g.plus}`), g.pace, g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
+  const line = (g) => h('li', { className: g.id === ev().me?.id ? 'me' : '' }, face(g), h('span', {}, g.name, (g.plus > 0 || g.unsigned || g.pace || g.here || g.host || g.sos) && h('small', {}, [g.sos && `Call ${g.sos.name} ${g.sos.phone}`, g.host && 'Host', g.plus > 0 && (g.names.some(Boolean) ? `Bringing ${g.names.filter(Boolean).join(', ')}${g.plus > g.names.filter(Boolean).length ? ` + ${g.plus - g.names.filter(Boolean).length}` : ''}` : `Bringing ${g.plus}`), g.pace, g.unsigned && 'Waiver not signed', g.here && 'Here'].filter(Boolean).join(' · '))), swatch(g),
     ev().host && !g.host && h('button', { className: 'round', 'aria-label': `Remove ${g.name}`, onclick: ask(`Remove ${g.name} from the list?`, () => act('remove', { guest: g.id }), 'Remove') }, icon('x')));
   const guestSheet = () => sheet('Guest list', ...Object.entries(ANSWERS).map(([k, [, label]]) => [label, ev().guests.filter((g) => g.rsvp === k)]).filter(([, list]) => list.length).map(([label, list]) => h('section', {}, h('h2', {}, `${label} ${list.reduce((n, g) => n + 1 + g.plus, 0)}`), h('ul', { className: 'rows' }, list.map(line)))));
 
@@ -206,7 +208,7 @@ export function eventPage(code, missing) {
   }
   const settings = () => sheet('Host settings', h('button', { onclick: busy(() => copy(`${link}#host=${it.saved().hostKey}`, 'Host link copied. Keep it private.')) }, 'Copy my host link'), h('p', { className: 'fine' }, 'Use it to run this from another phone. Anyone who has it can change everything.'),
     ev().status !== 'cancelled' && h('button', { className: 'danger', onclick: ask('Cancel it and tell everyone?', () => act('cancel'), 'Cancel the event') }, 'Cancel the event'),
-    h('button', { className: 'danger', onclick: ask('Delete this invite and its guest list? Nobody gets a message. You can’t undo this.', async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the invite'));
+    h('button', { className: 'danger', onclick: ask(`Delete this invite and its guest list? ${ev().signedBefore ? 'The signed waivers go too, so download them first. ' : ''}Nobody gets a message. You can’t undo this.`, async () => { await act('delete'); it.quit(); go('/'); }, 'Delete') }, 'Delete the invite'));
   // Take this phone's racer along, so nobody has to type their name again.
   async function toRace(c) {
     const saved = store.get(`race:${c}`) || {};
@@ -216,12 +218,15 @@ export function eventPage(code, missing) {
     } catch { /* they can still add their name there */ }
     go(`/r/${c}`);
   }
-  const openLine = ask('Open the start line? Everyone who’s going lands on the start list.', async () => {
+  // A club's words are changed on the club page, but each run has its own signatures.
+  const clubWaiver = () => sheet('Waiver', h('p', {}, unsigned() ? `${unsigned()} still to sign.` : 'Everyone going has signed.'), h('button', { onclick: busy(() => download(act, ev())) }, 'Download the signatures'), h('button', { onclick: () => { closeSheets(); go(`/c/${ev().club.code}`); } }, 'Change it on the club page'));
+  const unsigned = () => ev().guests.reduce((n, g) => n + (g.unsigned || 0), 0);
+  const openLine = () => ask(`Open the start line? Everyone who’s going lands on the start list.${unsigned() ? ` ${unsigned()} of them still ${unsigned() === 1 ? 'hasn’t' : 'haven’t'} signed the waiver.` : ''}`, async () => {
     const made = await act('race', { device });
     if (made.hostKey) store.set(`race:${made.code}`, { ...store.get(`race:${made.code}`), hostKey: made.hostKey });
     closeSheets();
     await toRace(made.code);
-  }, 'Open the start line', false);
+  }, 'Open the start line', false)();
   const inviteSheet = () => sheet('Invite people', qr(link, 'QR code for this invite'), h('button', { className: 'primary', onclick: share }, icon('share'), 'Share the link'));
 
   // ---------- Page ----------
@@ -246,7 +251,8 @@ export function eventPage(code, missing) {
         me?.rsvp === 'yes' && h('ul', { className: 'rows' }, e.groups.length > 0 && h('li', {}, h('span', {}, groupAsk(e.kind)), h('select', { 'aria-label': groupAsk(e.kind), style: 'width:160px', onchange: async (x) => { try { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: x.target.value }); } catch (err) { toast(err.message); it.redraw(); } } }, h('option', { value: '' }, 'Not sure yet'), e.groups.map((g) => h('option', { value: g, selected: g === me.pace }, g)))), h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus'))),
           me.plus > 0 && h('li', {}, h('button', { className: 'add', onclick: namesSheet }, icon('pencil'), me.names.filter(Boolean).join(', ') || 'Add their names'))),
         me && me.rsvp !== 'no' && h('a', { className: 'button', href: `${it.path}/event.ics` }, icon('calendar'), 'Add to my calendar')),
-      me?.rsvp === 'yes' && day && !off && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => { await act('here', { on: !me.here }); if (!me.here) toast('Checked in. Have fun!'); }) }, icon('check'), me.here ? 'You’re checked in' : 'I’m here'),
+      !off && !over() && waiverPanel({ act, get: ev }),
+      me?.rsvp === 'yes' && day && !off && !e.waiver?.left && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => { await act('here', { on: !me.here }); if (!me.here) toast('Checked in. Have fun!'); }) }, icon('check'), me.here ? 'You’re checked in' : 'I’m here'),
       e.race && h('a', { className: 'button primary', href: `/r/${e.race.code}`, onclick: (x) => { x.preventDefault(); busy(() => toRace(e.race.code))(x); } }, icon('timer'), e.race.status === 'done' ? 'See the results' : 'Go to the start line'),
       safetyCard(e),
       e.host && !e.club && !off && !over() && checklist(e),
@@ -258,7 +264,7 @@ export function eventPage(code, missing) {
       me && me.rsvp !== 'no' && !off && !over() && !e.club && it.reminders('Want a heads-up?', 'I’ll tell you if the plan changes, and remind you the night before.'),
       chat(),
       h('div', { className: 'rows' }, !e.host && h('button', { className: 'action', onclick: () => go('/plan') }, icon('plus'), h('span', {}, 'Plan your own'), icon('chevron-right')),
-        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && !off && !e.club && !over() && action('map-pin', e.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'event', act, data: ev(), onSafety: safetySheet }), e.public ? `Listed under ${e.city}` : 'Let anyone find it and join'), e.public && !e.host && action('x', 'Report this listing', reportSheet('event', code)), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings, off ? 'Host link and delete' : 'Host link, cancel or delete'),
+        e.host && race && !e.race && action('timer', 'Open the start line', openLine, 'On the day: turns this invite into a timed race'), e.host && !off && action('send', 'Message everyone', updateSheet), e.host && !off && !e.safety && action('shield', 'Add a safety card', safetySheet, 'Address, AED and who to call'), e.host && (!e.club || e.waiver) && (!off || e.signedBefore) && action('pencil', e.waiver ? 'Waiver' : 'Ask for a signed waiver', e.club ? clubWaiver : waivers, e.waiver ? (unsigned() ? `${unsigned()} still to sign` : 'Everyone has signed') : 'People sign on their phones before check-in'), e.host && !off && !e.club && !over() && action('map-pin', e.public ? 'It’s public' : 'Make it public', () => publishSheet({ kind: 'event', act, data: ev(), onSafety: safetySheet }), e.public ? `Listed under ${e.city}` : 'Let anyone find it and join'), e.public && !e.host && action('x', 'Report this listing', reportSheet('event', code)), e.host && !off && action('pencil', 'Change the plan', editSheet), e.host && action('settings-2', 'Host settings', settings, off ? 'Host link and delete' : 'Host link, cancel or delete'),
         me && !e.guests.find((g) => g.id === me.id)?.host && action('x', 'Take me off the list', ask('Remove your name and messages?', async () => { await act('remove'); }, 'Remove me')), me && it.pushOn() && action('bell', 'Messages are on', ask('Turn off messages on this phone?', it.pushOff, 'Turn off'))),
       (e.host || me) && !off && !over() && h('div', { className: 'dock' }, h('div', {}, h('button', { className: 'primary', onclick: inviteSheet }, icon('share'), 'Invite people'))),
     ].flat();

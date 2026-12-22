@@ -8,9 +8,12 @@ import { clubPage, createClubPage } from './club.js';
 import { eventPage, planPage } from './event.js';
 import { account, legal, mePage, signedIn, sync } from './profile.js';
 import { findPage } from './find.js';
+import { plural } from './live.js';
 
 import { COURSES, coursesFor } from './courses.js';
-import { RACES, teamScores } from './races.js';
+import { RACES, distance, isRun, km, teamScores, verdict } from './races.js';
+import { allow, canTrack, stopWanting, tracker, wants } from './gps.js';
+import { contactPage, deskPanel } from './desk.js';
 
 const TYPES = { ...RACES, custom: { label: 'Make my own', note: 'Your rules', name: 'Our race', details: '' } };
 
@@ -170,7 +173,7 @@ function racePage(raceCode) {
   const saved = () => store.get(key) || {};
   claimHost(key);
   let photos, race, shown, offset = 0, seen = '', timer, lock, bestTrip = Infinity;
-  const live = () => id === session;
+  const live = () => id === session, trip = tracker(raceCode), measured = () => isRun(race.type) && !race.legs.length;
   const serverNow = () => Date.now() + offset;
   const myEntry = () => race.entries.find((e) => e.id === saved().entry?.id);
 
@@ -235,6 +238,8 @@ function racePage(raceCode) {
     document.body.classList.toggle('racing', race.status === 'running');
     swap({ open: lobby, running, done: results }[race.status]());
     if (shown !== race.status) { shown = race.status; scrollTo(0, 0); }
+    const mine = myEntry();
+    if (race.status === 'running' && measured() && wants() && mine && mine.ms == null && !mine.dnf && !queue().some((f) => f.leg == null && f.id === mine.id && f.startAt === race.startAt)) trip.run(race.startAt, offset); else trip.stop();
     if (race.status !== 'running') { document.getElementById('count')?.remove(); beat = null; }
     if (race.status === 'running') { tick(); keepAwake(); } else lock?.release?.().catch(() => {});
   }
@@ -293,6 +298,7 @@ function racePage(raceCode) {
       stats([[team() ? 'Teams in' : 'Racers in', n], race.legs.length ? ['Parts', race.legs.length] : ['Type', TYPES[race.type].label], ['Starts', race.starts ? countdown(race.starts) : 'Any time']]),
       me && h('section', { className: 'panel number' }, bib(me.bib, me.name), h('div', {}, h('h2', {}, 'You’re in.'), h('p', {}, race.host ? 'Start the race when everyone is at the line.' : race.starts ? `See you ${when(race.starts)}.` : 'Keep this page handy.'))),
       !race.host && h('section', {}, h('h2', {}, me ? 'What happens next' : 'How it works'), steps(!!me)),
+      me && gpsChoice(),
       race.details && h('p', {}, race.details),
       h('section', {}, h('h2', {}, 'Start list'), h('ul', { className: 'rows' }, race.entries.map((e) => h('li', { className: e.id === me?.id ? 'me' : '' },
         bib(e.bib), h('span', {}, e.name, e.squad && h('small', {}, e.squad)),
@@ -311,6 +317,14 @@ function racePage(raceCode) {
     ];
   }
 
+  // Proof you covered the distance, if you want it. The time still comes from the tap.
+  const gpsChoice = () => measured() && canTrack() && h('section', { className: 'panel' }, h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: wants(), onchange: async (e) => {
+    const box = e.target;
+    if (!box.checked) return void (stopWanting(), toast('GPS is off.'));
+    box.disabled = true;
+    try { await allow(); toast('GPS is ready. Keep this page open while you race.'); } catch (err) { box.checked = false; toast(err.message); } finally { box.disabled = false; }
+  } }), h('span', {}, 'Measure my distance with GPS', h('small', {}, 'Your result shows how far you went. Keep this page open and the screen on. Your route never leaves your phone.'))));
+
   function hostTools() {
     sheet('Host settings',
       h('button', { onclick: busy(() => copy(`${link}#host=${saved().hostKey}`, 'Host link copied. Keep it private.')) }, 'Copy my host link'),
@@ -320,7 +334,7 @@ function racePage(raceCode) {
 
   const finishTap = (entry, own) => async () => {
     const at = Math.round(serverNow());
-    const body = { id: entry.id, at, startAt: race.startAt, key: own ? saved().entry.key : undefined };
+    const body = { id: entry.id, at, startAt: race.startAt, key: own ? saved().entry.key : undefined, ...(own && wants() && measured() && { gps: trip.meters(race.startAt) ?? undefined }) };
     if (queue().some((f) => f.leg == null && f.id === entry.id && f.startAt === race.startAt)) return;
     store.set(queueKey, [...queue(), body]);
     buzz(60);
@@ -375,6 +389,7 @@ function racePage(raceCode) {
     return [
       !legs && h('div', { className: 'backdrop' }, photo(photoOf(race))),
       h('div', { className: `clock${going && legs ? ' small' : ''}`, role: 'timer' }, h('p', { id: 'phase' }), h('p', { id: 'time' })),
+      going && measured() && wants() && h('p', { id: 'gps', role: 'status' }),
       going && legs > 0 && station(me),
       !me && !race.host && joinForm('Join the race now'),
       me && mineDone && h('section', { className: 'done' }, bib(me.bib, me.name), h('p', {}, me.ms != null ? `${ordinal(list.find((e) => e.id === me.id).place)} so far` : 'Saved on your phone. Sending it when you have signal.'),
@@ -418,6 +433,8 @@ function racePage(raceCode) {
     if (phase && time) {
       phase.textContent = race.name;
       time.textContent = clock(t, true);
+      const g = document.getElementById('gps'), far = g && trip.meters(race.startAt), said = g && (trip.trouble() || `${/^en-(US|GB)|^en$/.test(navigator.language) ? `${(far / 1609.344).toFixed(2)} mi` : `${km(far)} km`} by GPS. Keep this page open.`);
+      if (g && g.textContent !== said) g.textContent = said;
       const f = document.getElementById('finish');
       if (f) f.disabled = t < 0 || Date.now() < guard;
       const leg = document.getElementById('legtime');
@@ -427,11 +444,12 @@ function racePage(raceCode) {
     tick.t = setTimeout(tick, t < 1000 ? 40 : 100);
   }
 
+  const gpsBadge = (e) => { const v = verdict(e.gps, distance(race)); return v && h('small', { className: v.ok ? 'gps ok' : v.ok === false ? 'gps short' : 'gps' }, v.words); };
   // While the host is racing too, each person still out gets a small finish button here.
   const board = (list, me, out = []) => h('ol', { className: 'rows' }, list.map((e) => {
     const tap = e.id !== me?.id && out.some((o) => o.id === e.id), now = race.legs[e.splits.length] ?? 'Racing';
     return h('li', { className: e.id === me?.id ? 'me' : '' },
-      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, e.squad && h('small', {}, e.squad), tap && h('small', {}, now), pace(race, e.ms) && h('small', {}, pace(race, e.ms))),
+      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, e.squad && h('small', {}, e.squad), tap && h('small', {}, now), pace(race, e.ms) && h('small', {}, pace(race, e.ms)), gpsBadge(e)),
       tap ? [h('button', { className: 'tap mini', 'aria-label': `${e.name} finished`, onclick: finishTap(e, false) }, 'Finished'), dropOut(e)]
         : h('time', {}, e.ms != null ? clock(e.ms, true) : e.dnf ? 'Did not finish' : now),
       race.host && (e.ms != null || e.dnf) && h('button', { className: 'round', 'aria-label': `Undo ${e.name}`, onclick: ask(`Clear ${e.name}’s result${race.status === 'done' ? ' and reopen the race' : ''}?`, () => act('undo', { id: e.id }), 'Clear result') }, icon('rotate-ccw')));
@@ -475,7 +493,7 @@ function racePage(raceCode) {
         ? [['Your time', clock(me.ms, true)], ['Your place', `${ordinal(me.place)} of ${list.length}`], pace(race, me.ms) ? ['Your pace', pace(race, me.ms)] : me.place === 1 ? (done[1] ? ['Won by', clock(done[1].ms - me.ms, true)] : ['Finished', new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric' })]) : ['Behind first', `+${clock(me.ms - winner.ms, true)}`]]
         : [['Winning time', winner?.ms != null ? clock(winner.ms, true) : '–'], ['Finished', `${done.length} of ${list.length}`], ['Date', new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric' })]]),
       squadTable(),
-      h('section', {}, h('h2', {}, 'Leaderboard'), board(list, me)),
+      h('section', {}, h('h2', {}, 'Leaderboard'), board(list, me), list.some((e) => e.gps != null) && h('p', { className: 'fine' }, 'Times come from tapping “I’ve finished”. GPS is measured by each racer’s own phone and can be a little short. If something looks wrong, the host can clear a result.')),
       me?.splits.length > 0 && splitTable(me),
       h('div', { className: 'rows' }, me?.ms != null && action('user', 'See all my races', () => go('/me'), 'Your times are saved to your account'), race.host && action('settings-2', 'Host settings', hostTools, 'Host link, changes and delete'), !race.host && action('plus', 'Host your own race', () => go('/new'))),
       h('div', { className: 'dock' }, h('div', {},
@@ -483,7 +501,7 @@ function racePage(raceCode) {
         race.next ? h('button', { className: 'primary', onclick: () => go(`/r/${race.next}`) }, 'See the rematch') : race.host && h('button', { className: 'primary', onclick: rematch }, 'Rematch'))),
     ];
   }
-  function leave() { session++; clearTimeout(timer); document.getElementById('count')?.remove(); document.body.classList.remove('racing', 'offline'); document.removeEventListener('visibilitychange', wake); }
+  function leave() { session++; trip.stop(); clearTimeout(timer); document.getElementById('count')?.remove(); document.body.classList.remove('racing', 'offline'); document.removeEventListener('visibilitychange', wake); }
   racePage.leave = leave;
   app.replaceChildren(h('p', { className: 'empty' }, 'Loading the race…'));
   poll();
@@ -558,11 +576,12 @@ function statsPage() {
         row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`),
         row('Streak groups still going in week two', pct(s.streakGroupsAlive, s.streakGroupsTwoWeeksOld), `${s.streakGroupsAlive} of ${s.streakGroupsTwoWeeksOld} groups at least two weeks old. ${s.streakPeopleReminded} of ${s.streakPeople} people have reminders on.`),
         row('Invites with 5 or more going', pct(s.eventsWithFiveGoing, s.eventsCreated), `${s.eventsWithFiveGoing} of ${s.eventsCreated} invites.`),
-        row('Accounts', String(s.profiles), `${s.emailsAgreed} agreed to emails. ${s.publicRaces} public races and ${s.publicClubs} public clubs.`),
+        row('Accounts', String(s.profiles), `${s.emailsConfirmed} confirmed their email. ${s.emailsAgreed} agreed to emails. ${s.publicRaces} public races and ${s.publicClubs} public clubs.`),
         row('Run clubs still running after a month', pct(s.clubsAlive, s.clubsMonthOld), `${s.clubsAlive} of ${s.clubsMonthOld} clubs at least four weeks old. ${s.clubsCreated} started in total.`));
       const list = h('div', { className: 'stack' }), admin = { 'x-admin-key': input.value };
       const draw = ({ listings }) => list.replaceChildren(h('h2', {}, 'Public listings'), ...listings.map((l) => h('section', { className: 'panel' }, h('a', { href: `/${l.kind === 'club' ? 'c' : 'e'}/${l.code}` }, l.name), h('p', {}, `${l.city}${l.blocked ? ' · Hidden' : ''} · ${plural(l.reports.length, 'report')}`), l.reports.map((r) => h('p', { className: 'fine' }, r.reason)), h('button', { onclick: busy(async () => draw(await api('/admin/block', { headers: admin, body: { kind: l.kind, code: l.code, on: !l.blocked } }))) }, l.blocked ? 'Put it back' : 'Hide it'))));
       draw(await api('/admin/list', { headers: admin }));
+      out.prepend(await deskPanel(admin));
       out.append(list, h('button', { onclick: busy(async () => { const res = await fetch('/api/admin/emails', { headers: admin }), url = URL.createObjectURL(await res.blob()), a = h('a', { href: url, download: 'rematch-emails.csv' }); if (!res.ok) throw new Error('That didn’t download.'); a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }) }, 'Download the email list'));
     }) }, field('Admin key', input), h('button', { className: 'primary' }, 'Show')), out);
 }
@@ -595,6 +614,7 @@ function route() {
   else if (location.pathname === '/stats') statsPage();
   else if (location.pathname === '/me') mePage();
   else if (location.pathname === '/find') findPage();
+  else if (location.pathname === '/contact') contactPage();
   else if (location.pathname === '/new') createPage();
   else if (location.pathname === '/') homePage();
   else missing('Check the link, or start a new race.');

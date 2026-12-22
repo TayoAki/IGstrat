@@ -41,3 +41,26 @@ export function teamScores(entries, squads, score) {
     short: squads.filter((s) => !full.includes(s) && entries.some((e) => e.squad === s)).map((s) => ({ squad: s, finished: size(s) })),
   };
 }
+
+// ---------- GPS ----------
+const rad = Math.PI / 180;
+export function metersBetween(a, b) {
+  const s = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+// Adds one reading. Ignores vague ones, the wobble of standing still, and jumps nobody could run.
+export function addFix(trip, fix) {
+  if (!(fix.accuracy <= 40)) return trip;
+  if (!trip.last) return { ...trip, last: fix };
+  const step = metersBetween(trip.last, fix), secs = (fix.at - trip.last.at) / 1000;
+  if (secs <= 0 || step < Math.max(6, Math.min(15, fix.accuracy * 0.7))) return trip;
+  if (step / secs > 12) return { ...trip, odd: (trip.odd || 0) + 1, ...((trip.odd || 0) >= 4 && { last: fix, odd: 0 }) }; // five in a row: the first point was the wrong one
+  return { m: trip.m + step, last: fix, odd: 0 };
+}
+export const km = (m) => (m / 1000).toFixed(2);
+// What the results say next to a time. Phones measure a little short, so 90% of the distance counts.
+export function verdict(meters, target) {
+  if (meters == null) return null;
+  if (!target) return { ok: null, words: `GPS ${km(meters)} km` };
+  return meters / 1000 >= target * 0.9 ? { ok: true, words: `GPS ${km(meters)} km` } : { ok: false, words: `GPS says ${km(meters)} of ${Number(target.toFixed(2))} km` };
+}

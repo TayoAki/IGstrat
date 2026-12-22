@@ -2,6 +2,7 @@
 // There is no password: a phone holds a key, a passkey signs in on another phone, and a one-time code moves it across.
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { Problem, addKey, code, emailAddress, hash, holds, phoneNumber, text, token, zone } from './lib.js';
+import { checkSubscription } from './push.js';
 import { distance } from './public/races.js';
 import { WORDS, optsInBySigningUp } from './public/consent.js';
 
@@ -13,7 +14,7 @@ const KINDS = {
 };
 const bytes = (s, max = 4096) => { if (typeof s !== 'string' || s.length > max) throw new Problem(400, 'That sign-in was not valid.'); return Buffer.from(s, 'base64url'); };
 
-export function makePeople({ db, q, limit, now }) {
+export function makePeople({ db, q, limit, now, mail, push }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, photo BLOB, pic INTEGER, open INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
       email TEXT NOT NULL, phone TEXT NOT NULL, news INTEGER NOT NULL, agreed INTEGER, how TEXT);
@@ -25,6 +26,8 @@ export function makePeople({ db, q, limit, now }) {
     CREATE TABLE IF NOT EXISTS hosting (kind TEXT NOT NULL, code TEXT NOT NULL, person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, PRIMARY KEY (kind, code, person_id));
     CREATE INDEX IF NOT EXISTS links_person ON links(person_id);
   `);
+  // confirmed: when they proved the inbox is theirs. alerts: emails about things they joined.
+  for (const [column, type] of [['confirmed', 'INTEGER'], ['alerts', 'INTEGER NOT NULL DEFAULT 1']]) if (!q('PRAGMA table_info(people)').all().some((c) => c.name === column)) db.exec(`ALTER TABLE people ADD COLUMN ${column} ${type}`);
   // Row numbers get used again after a delete, so a link must go with its row or it would point at a stranger.
   for (const [kind, k] of Object.entries(KINDS)) {
     db.exec(`CREATE TRIGGER IF NOT EXISTS unlink_${kind} AFTER DELETE ON ${k.table} BEGIN DELETE FROM links WHERE kind = '${kind}' AND ref = OLD.id; END;
@@ -55,6 +58,15 @@ export function makePeople({ db, q, limit, now }) {
   // A club member's answer for a run belongs to the same person.
   const follow = (from, ref, kind, other, c) => { q(`INSERT OR IGNORE INTO links (kind, ref, person_id, code) SELECT ?, ?, person_id, ? FROM links WHERE kind = ? AND ref = ?`).run(kind, other, c, from, ref); };
 
+  // Reaches the person behind a name by email, when their phone can't get messages.
+  const behind = (kind, ref) => (mail.on ? q('SELECT p.* FROM links l JOIN people p ON p.id = l.person_id WHERE l.kind = ? AND l.ref = ? AND p.confirmed IS NOT NULL AND p.alerts = 1').get(kind, ref) : null);
+  const emailable = (kind, ref) => !!behind(kind, ref);
+  const alert = (kind, ref, message) => { const p = behind(kind, ref); return !!p && mail.alert(p, message); };
+  function stop(c, kind) {
+    const p = q('SELECT email FROM people WHERE code = ?').get(String(c));
+    if (p) q(kind === 'news' ? 'UPDATE people SET news = 0, agreed = NULL, how = NULL WHERE email = ?' : 'UPDATE people SET alerts = 0 WHERE email = ?').run(p.email);
+  }
+
   // ---------- What a profile shows ----------
   function record(p) {
     const refs = (kind) => q('SELECT ref FROM links WHERE kind = ? AND person_id = ?').all(kind, p.id).map((r) => r.ref), races = [];
@@ -82,7 +94,7 @@ export function makePeople({ db, q, limit, now }) {
     const { bests, totals, badges, awards } = record(p);
     return { ...card(p), bests: bests.map(({ label, ms, type }) => ({ label, ms, type })), totals, badges, awards: awards.map(({ title, emblem }) => ({ title, emblem })) };
   }
-  const own = (p) => ({ ...card(p), email: p.email, phone: p.phone, news: !!p.news, ...record(p), passkeys: q('SELECT COUNT(*) n FROM passkeys WHERE person_id = ?').get(p.id).n, phones: q('SELECT COUNT(*) n FROM sessions WHERE person_id = ?').get(p.id).n,
+  const own = (p) => ({ ...card(p), email: p.email, phone: p.phone, news: !!p.news, mail: mail.on, confirmed: !!p.confirmed, alerts: !!p.alerts, ...record(p), passkeys: q('SELECT COUNT(*) n FROM passkeys WHERE person_id = ?').get(p.id).n, phones: q('SELECT COUNT(*) n FROM sessions WHERE person_id = ?').get(p.id).n,
     streaks: q("SELECT s.code, s.name FROM links l JOIN streakers m ON m.id = l.ref JOIN streaks s ON s.id = m.streak_id WHERE l.kind = 'streak' AND l.person_id = ?").all(p.id) });
 
   // ---------- Passkeys ----------
@@ -149,13 +161,19 @@ export function makePeople({ db, q, limit, now }) {
     create(b, req) {
       limit(req, 'profile', 60, 3_600_000);
       const name = text(b.name, 30, 'your name'), email = emailAddress(b.email), phone = phoneNumber(b.phone, 'your phone number'), auto = optsInBySigningUp(zone(b.tz)), news = auto || b.news === true;
+      mail.sendCode(email);
       return { me: session(Number(q('INSERT INTO people (code, name, created, email, phone, news, agreed, how) VALUES (?,?,?,?,?,?,?,?)').run(code(), name, now(), email, phone, news ? 1 : 0, news ? now() : null, news ? (auto ? WORDS.us : WORDS.box) : null).lastInsertRowid)) };
     },
     view: (b, req) => own(need(req)),
     edit(b, req) {
       const p = need(req);
       if (b.name !== undefined) q('UPDATE people SET name = ? WHERE id = ?').run(text(b.name, 30, 'your name'), p.id);
-      if (b.email !== undefined) q('UPDATE people SET email = ? WHERE id = ?').run(emailAddress(b.email), p.id);
+      if (b.email !== undefined && emailAddress(b.email) !== p.email) {
+        limit(req, 'newemail', 10, 3_600_000);
+        q('UPDATE people SET email = ?, confirmed = NULL WHERE id = ?').run(emailAddress(b.email), p.id);
+        mail.sendCode(emailAddress(b.email));
+      }
+      if (b.alerts !== undefined) q('UPDATE people SET alerts = ? WHERE id = ?').run(b.alerts === true ? 1 : 0, p.id);
       if (b.phone !== undefined) q('UPDATE people SET phone = ? WHERE id = ?').run(phoneNumber(b.phone, 'your phone number'), p.id);
       if (b.news !== undefined && (b.news === true) !== !!p.news) q('UPDATE people SET news = ?, agreed = ?, how = ? WHERE id = ?').run(b.news === true ? 1 : 0, b.news === true ? now() : null, b.news === true ? `Settings: ${WORDS.box}` : null, p.id);
       if (b.open !== undefined) q('UPDATE people SET open = ? WHERE id = ?').run(b.open === true ? 1 : 0, p.id);
@@ -194,6 +212,40 @@ export function makePeople({ db, q, limit, now }) {
       if (!verify('sha256', signed, createPublicKey({ key: Buffer.from(k.spki), format: 'der', type: 'spki' }), bytes(b.signature))) throw new Problem(403, 'That sign-in didn’t work. Try again.');
       return { me: session(k.person_id) };
     },
+    // Shows a message on this phone right away, so people can see that it works.
+    async test(b, req) {
+      limit(req, 'test', 10, 3_600_000);
+      need(req);
+      const sent = await push.send(checkSubscription(b.sub), { title: 'It works!', body: 'This phone can get Rematch messages.', url: '/me', tag: 'test' });
+      if (sent !== 'sent') throw new Problem(502, 'The message didn’t go through. Turn notifications off and on for this site, then try again.');
+      return {};
+    },
+    sendcode(b, req) { limit(req, 'mailcode', 10, 3_600_000); const p = need(req); if (!p.confirmed) mail.sendCode(p.email); return {}; },
+    confirm(b, req) {
+      limit(req, 'signin', 30, 600_000);
+      const p = need(req);
+      mail.checkCode(p.email, b.code);
+      mail.spend(p.email);
+      q('UPDATE people SET confirmed = ? WHERE id = ?').run(now(), p.id);
+      return own(need(req));
+    },
+    // Lost phone, no passkey: a code to their inbox gets them back in. The answer is the same whether or not we know the address.
+    recover(b, req) {
+      limit(req, 'mailcode', 10, 3_600_000);
+      const email = emailAddress(b.email);
+      if (q('SELECT 1 FROM people WHERE email = ?').get(email)) mail.sendCode(email);
+      return {};
+    },
+    recovered(b, req) {
+      limit(req, 'signin', 30, 600_000);
+      const email = emailAddress(b.email);
+      mail.checkCode(email, b.code);
+      const found = q('SELECT * FROM people WHERE email = ? ORDER BY id DESC').all(email), p = found.length === 1 ? found[0] : found.find((x) => x.code === b.pick);
+      if (!p) return { choices: found.slice(0, 10).map((x) => ({ code: x.code, name: x.name, since: x.created, things: q('SELECT (SELECT COUNT(*) FROM links WHERE person_id = ?1) + (SELECT COUNT(*) FROM hosting WHERE person_id = ?1) n').get(x.id).n })) };
+      mail.spend(email);
+      q('UPDATE people SET confirmed = COALESCE(confirmed, ?) WHERE id = ?').run(now(), p.id);
+      return { me: session(p.id) };
+    },
     // A code for another phone. It works once, for ten minutes.
     move(b, req) {
       const p = need(req), t = token();
@@ -217,6 +269,8 @@ export function makePeople({ db, q, limit, now }) {
     delete(b, req) { q('DELETE FROM people WHERE id = ?').run(need(req).id); return {}; },
   };
   const photo = (c) => { const p = q('SELECT photo FROM people WHERE code = ?').get(c); return p?.photo ? Buffer.from(p.photo) : null; };
-  const stats = () => ({ profiles: q('SELECT COUNT(*) n FROM people').get().n, emailsAgreed: q('SELECT COUNT(*) n FROM people WHERE news = 1').get().n });
-  return { actions, view, photo, faces, guard, link, hosts, follow, personOf, need, stats };
+  // News goes to people who said yes and proved the address is theirs, once each.
+  const readers = () => q('SELECT * FROM people p WHERE news = 1 AND confirmed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM people o WHERE o.email = p.email AND (o.news = 0 OR (o.confirmed IS NOT NULL AND o.id > p.id)))').all();
+  const stats = () => ({ emailsConfirmed: q('SELECT COUNT(*) n FROM people WHERE confirmed IS NOT NULL').get().n, profiles: q('SELECT COUNT(*) n FROM people').get().n, emailsAgreed: q('SELECT COUNT(*) n FROM people WHERE news = 1').get().n });
+  return { actions, view, photo, faces, guard, link, hosts, follow, personOf, need, emailable, alert, stop, readers, stats };
 }

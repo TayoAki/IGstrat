@@ -55,12 +55,31 @@ We played nine people using the site in a real browser (Chromium, iPhone-sized s
 
 The "before" scores are from the live site and the "after" ones from the same site on our test machine, so compare the downloads rather than the scores. Accessibility scored 100 on all three pages, before and after.
 
+## Second pass: finishing the half-done parts
+
+Walked in the browser with email switched on (a pretend mail service) and off.
+
+| Use case | Result |
+|---|---|
+| Confirm an email, get back in on a new phone with an emailed code | Works |
+| Host turns on a waiver, guest signs for themselves and a child, host downloads it | Works |
+| Club waiver, signed once by a member | Works |
+| Race with GPS on, page reloaded halfway | Works. The distance carried on |
+| Find near me, change the distance, search near a city | Works |
+| Streak reminders by email | Works |
+| Contact form, news email, turning emails off from an email | Works |
+
+Problems it turned up, all fixed:
+
+- **`/stats` stopped halfway as soon as one race or club was public.** This one was already live.
+- The new waiver box covered the winner screen and part of the signing sheet.
+- The new email button crashed the streak page.
+
 ## Still open
 
 | What | Why it matters | What it needs |
 |---|---|---|
-| **Losing your account** | No passkey and a lost phone means no way back in | An email service, to send sign-in links |
-| **Messages on iPhone** | People must add the site to their Home Screen first. Many won't | A real app, or email as a backup |
+| **Emails don't send yet** | No sign-in codes, so a lost phone with no passkey still means a lost account | An email service key |
 | **An empty directory** | Find shows nothing until someone lists a race | A few real races and clubs from you |
 | **Email before joining** | Name and email are required, which costs some guests | Your call. You asked for it, so it stays |
 
@@ -68,6 +87,8 @@ The "before" scores are from the live site and the "after" ones from the same si
 
 - A real iPhone or Android phone, and Safari itself. We used Chromium at iPhone size.
 - A real notification arriving on a phone.
+- GPS on a real run. We moved a pretend phone instead.
+- A real email arriving in an inbox.
 - Being outside with weak signal. We switched the connection off instead.
 - Many people at once.
 

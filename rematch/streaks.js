@@ -53,6 +53,8 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
     CREATE INDEX IF NOT EXISTS streakers_streak ON streakers(streak_id);
   `);
 
+  // byemail: they asked for reminders by email, because their phone can't show them.
+  if (!q('PRAGMA table_info(streakers)').all().some((c) => c.name === 'byemail')) db.exec('ALTER TABLE streakers ADD COLUMN byemail INTEGER NOT NULL DEFAULT 0');
   const read = (row) => row && { ...row, tasks: JSON.parse(row.tasks) };
   const find = (c) => {
     const g = read(q('SELECT * FROM streaks WHERE code = ?').get(c));
@@ -73,7 +75,7 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
     return m;
   };
   const people = (g) => q('SELECT * FROM streakers WHERE streak_id = ? ORDER BY id').all(g.id);
-  const reachable = (m) => !!q('SELECT 1 FROM subs WHERE member_id = ?').get(m.id);
+  const phoned = (m) => !!q('SELECT 1 FROM subs WHERE member_id = ?').get(m.id), reachable = (m) => phoned(m) || (!!m.byemail && who.emailable('streak', m.id));
 
   function where(g, m) {
     const { today, mins } = local(m.tz, now()), count = new Map(q('SELECT day, COUNT(*) n FROM ticks WHERE member_id = ? GROUP BY day').all(m.id).map((r) => [r.day, r.n]));
@@ -91,7 +93,7 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
     let me = null;
     if (meRow) {
       const w = where(g, meRow), ticks = (day) => q('SELECT task FROM ticks WHERE member_id = ? AND day = ?').all(meRow.id, day).map((t) => t.task);
-      me = { id: meRow.id, name: meRow.name, start: meRow.start, today: w.date, cells: w.cells, ticks: ticks(w.date), late: w.late && { day: w.late, ticks: ticks(w.late) }, remind: meRow.remind, friends: !!meRow.friends,
+      me = { id: meRow.id, name: meRow.name, start: meRow.start, today: w.date, cells: w.cells, ticks: ticks(w.date), late: w.late && { day: w.late, ticks: ticks(w.late) }, remind: meRow.remind, friends: !!meRow.friends, byEmail: !!meRow.byemail, emailable: who.emailable('streak', meRow.id),
         nudged: q("SELECT kind FROM sent WHERE member_id = ? AND day = ? AND kind LIKE 'nudge:%'").all(meRow.id, w.date).map((r) => Number(r.kind.slice(6))) };
     }
     return { host: isHost(g, req), code: g.code, name: g.name, days: g.days, start: g.start, tasks: g.tasks, rule: g.rule, members: all, me,
@@ -101,6 +103,7 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
   // ---------- Reminders ----------
   const pending = new Set();
   function tell(g, m, [title, body], tag) {
+    if (m.byemail && !phoned(m)) return void who.alert('streak', m.id, { title, body, url: `/s/${g.code}`, open: 'Open my list' });
     for (const sub of q('SELECT * FROM subs WHERE member_id = ?').all(m.id)) {
       const job = push.send(sub, { title, body, tag: `${g.code}:${tag}`, url: `/s/${g.code}` }).then((r) => {
         if (r === 'gone') q('DELETE FROM subs WHERE member_id = ? AND endpoint = ?').run(m.id, sub.endpoint);
@@ -114,7 +117,7 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
 
   // Runs every minute. At most three reminders a day, none once you're done, and it gives up after three silent days.
   function sweep() {
-    const rows = q('SELECT DISTINCT m.* FROM streakers m JOIN subs s ON s.member_id = m.id WHERE m.remind IS NOT NULL').all();
+    const rows = q('SELECT * FROM streakers m WHERE m.remind IS NOT NULL AND (m.byemail = 1 OR EXISTS (SELECT 1 FROM subs s WHERE s.member_id = m.id))').all();
     const groups = new Map();
     for (const m of rows) {
       if (!groups.has(m.streak_id)) groups.set(m.streak_id, read(q('SELECT * FROM streaks WHERE id = ?').get(m.streak_id)));
@@ -222,6 +225,11 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
       const m = mine(g, b);
       if (b.remind !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.remind)) throw new Problem(400, 'Pick a time.');
       q('UPDATE streakers SET remind = ?, friends = ? WHERE id = ?').run(b.remind, b.friends === false ? 0 : 1, m.id);
+    },
+    byemail(g, b) {
+      const m = mine(g, b);
+      if (b.on === true && !who.emailable('streak', m.id)) throw new Problem(409, 'Confirm your email under You first.');
+      q('UPDATE streakers SET byemail = ? WHERE id = ?').run(b.on === true ? 1 : 0, m.id);
     },
     subscribe(g, b) {
       const m = mine(g, b), sub = checkSubscription(b.sub);

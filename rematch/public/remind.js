@@ -3,6 +3,7 @@ import { api } from './ui.js';
 
 const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const mailOn = document.querySelector('meta[name=mail]')?.content === 'on';
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export function pushState(on) {
   if (ios && !installed()) return 'install';

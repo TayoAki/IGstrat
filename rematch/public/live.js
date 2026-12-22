@@ -1,7 +1,7 @@
 // What invite and club pages share: staying up to date, knowing who you are, the page's color, and reminders.
 import { codeButton } from './profile.js';
-import { api, app, busy, claimHost, coach, field, forget, h, icon, pic, remember, store, swap, toast } from './ui.js';
-import { pushState, subscription, turnOn } from './remind.js';
+import { api, app, busy, claimHost, coach, field, forget, go, h, icon, pic, remember, store, swap, toast } from './ui.js';
+import { mailOn, pushState, subscription, turnOn } from './remind.js';
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const lines = (area) => area.value.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -86,11 +86,13 @@ export function livePage({ owner, letter, kind, code, missing, draw, every = 12_
   it.reminders = (title, words) => {
     const s = pushState(it.saved().push);
     if (s === 'on') return null;
+    const mailed = mailOn && it.data.me?.emailed, byMail = mailOn && (mailed ? h('p', {}, 'Until then, updates go to your email.') : h('button', { onclick: () => go('/me') }, 'Get updates by email'));
     const say = (head, ...rest) => h('section', { className: 'panel remind' }, coach('happy'), h('div', { className: 'stack' }, h('h2', {}, head), ...rest));
-    if (s === 'off') return say(title, h('p', {}, words), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on messages'));
+    if (s === 'off') return say(title, h('p', {}, words), h('button', { className: 'primary', onclick: enable }, icon('bell'), 'Turn on messages'), byMail);
     if (s === 'install') return say(title, h('p', {}, 'iPhones only allow it from the Home Screen:'), h('ol', { className: 'steps' },
-      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton());
-    return say('No messages here', h('p', {}, s === 'blocked' ? 'Allow notifications for this site in your phone or browser settings, then come back.' : 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'));
+      ['Tap Share in Safari', 'Tap Add to Home Screen', 'Open it from there and sign in'].map((t) => h('li', {}, h('span', {}, t)))), codeButton(), byMail);
+    if (mailed) return say('Updates go to your email', h('p', {}, words));
+    return say('No messages here', h('p', {}, s === 'blocked' ? 'Allow notifications for this site in your phone or browser settings, then come back.' : 'This browser can’t show them. Open the link in Chrome, or in Safari on an iPhone.'), byMail);
   };
   app.replaceChildren(h('p', { className: 'empty' }, 'Loading…'));
   poll().then(async () => {

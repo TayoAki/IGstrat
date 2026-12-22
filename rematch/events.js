@@ -3,6 +3,8 @@ import { DAY, Problem, code, hash, holds, addKey, local, text, token, zone, squa
 import { RACES, isRace, isRun } from './public/races.js';
 import { SIZES, itemsFor } from './public/checklist.js';
 import { checkSubscription } from './push.js';
+import { lookup } from './cities.js';
+import { makeWaivers } from './waivers.js';
 
 // Stands in for the host key when a club has already checked that this person leads it.
 export const LEADER = Symbol('leader');
@@ -41,9 +43,10 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
     CREATE INDEX IF NOT EXISTS events_club ON events(club_id, starts);
   `);
   // Databases made before checklists, safety cards and named plus-ones.
-  for (const [table, column, type] of [['events', 'size', 'TEXT'], ['events', 'todo', "TEXT NOT NULL DEFAULT '[]'"], ['events', 'safety', 'TEXT'], ['events', 'score', 'INTEGER NOT NULL DEFAULT 5'], ['events', 'public', 'INTEGER NOT NULL DEFAULT 0'], ['events', 'blocked', 'INTEGER NOT NULL DEFAULT 0'], ['events', 'city', "TEXT NOT NULL DEFAULT ''"], ['guests', 'sos', 'TEXT'], ['guests', 'names', "TEXT NOT NULL DEFAULT '[]'"]]) {
+  for (const [table, column, type] of [['events', 'size', 'TEXT'], ['events', 'todo', "TEXT NOT NULL DEFAULT '[]'"], ['events', 'safety', 'TEXT'], ['events', 'score', 'INTEGER NOT NULL DEFAULT 5'], ['events', 'public', 'INTEGER NOT NULL DEFAULT 0'], ['events', 'blocked', 'INTEGER NOT NULL DEFAULT 0'], ['events', 'city', "TEXT NOT NULL DEFAULT ''"], ['events', 'waiver', 'TEXT'], ['events', 'lat', 'REAL'], ['events', 'lon', 'REAL'], ['guests', 'sos', 'TEXT'], ['guests', 'names', "TEXT NOT NULL DEFAULT '[]'"]]) {
     if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  const waivers = makeWaivers({ db, q, now });
   const read = (r) => r && { ...r, todo: JSON.parse(r.todo), safety: r.safety && JSON.parse(r.safety), legs: JSON.parse(r.legs), groups: JSON.parse(r.groups), games: JSON.parse(r.games) };
   const find = (c) => {
     const e = read(q('SELECT * FROM events WHERE code = ?').get(c));
@@ -92,11 +95,17 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
   const heads = (e, except = 0) => q("SELECT COALESCE(SUM(1 + plus), 0) n FROM guests WHERE event_id = ? AND rsvp = 'yes' AND id <> ?").get(e.id, except).n;
 
   // ---------- Push, shared with clubs. "who" is g<id> for a guest or m<id> for a club member. ----------
-  const pending = new Set();
-  function tell(who, title, body, url, tag) {
-    for (const s of q('SELECT * FROM psubs WHERE who = ?').all(who)) {
+  // Someone whose phone gets no messages hears by email instead, unless it's small talk.
+  const pending = new Set(), kindOf = (to) => (to[0] === 'm' ? 'club' : 'event');
+  const emailable = (to) => who.emailable(kindOf(to), Number(to.slice(1)));
+  function tell(to, title, body, url, tag, small = false) {
+    const phones = q('SELECT * FROM psubs WHERE who = ?').all(to), email = () => { if (!small) who.alert(kindOf(to), Number(to.slice(1)), { title, body, url }); };
+    if (!phones.length) return email();
+    for (const s of phones) {
       const job = push.send(s, { title, body, url, tag }).then((r) => {
-        if (r === 'gone') q('DELETE FROM psubs WHERE who = ? AND endpoint = ?').run(who, s.endpoint);
+        if (r !== 'gone') return;
+        q('DELETE FROM psubs WHERE who = ? AND endpoint = ?').run(to, s.endpoint);
+        if (!q('SELECT 1 FROM psubs WHERE who = ?').get(to)) email();
       }).finally(() => pending.delete(job));
       pending.add(job);
     }
@@ -110,11 +119,11 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
   }
   const link = (e) => `/e/${e.code}`;
   // One phone can follow a run as a club member and as a guest, so members are reached through one of them only.
-  const reach = (g) => (g.member_id && q('SELECT 1 FROM psubs WHERE who = ?').get(`m${g.member_id}`) ? `m${g.member_id}` : `g${g.id}`);
+  const phoned = (to) => !!q('SELECT 1 FROM psubs WHERE who = ?').get(to), reach = (g) => (g.member_id && !phoned(`g${g.id}`) && (phoned(`m${g.member_id}`) || (!emailable(`g${g.id}`) && emailable(`m${g.member_id}`))) ? `m${g.member_id}` : `g${g.id}`);
   const coming = (e) => guests(e).filter((g) => g.rsvp !== 'no');
   const blast = (e, title, body, except) => { for (const g of coming(e)) if (g.id !== except) tell(reach(g), title, body, link(e), `${e.code}:update`); };
 
-  const isDone = (e, id) => e.todo.includes(id) || (id === 'card' && !!e.safety);
+  const isDone = (e, id) => e.todo.includes(id) || (id === 'card' && !!e.safety) || (id === 'waiver' && !!e.waiver);
   function sweep() {
     // Emergency contacts have done their job a month after the event.
     q('UPDATE guests SET sos = NULL WHERE sos IS NOT NULL AND event_id IN (SELECT id FROM events WHERE starts < ?)').run(now() - 30 * 86_400_000);
@@ -125,7 +134,7 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
       for (const g of coming(e)) {
         if (!once(`${e.id}:${reach(g)}:${eve ? 'eve' : 'soon'}`)) continue;
         if (eve) tell(reach(g), `${e.name} is tomorrow`, `${when(e.starts, e.tz)}${e.place ? ` at ${e.place}` : ''}. ${g.rsvp === 'maybe' ? 'Still a maybe? Time to pick.' : 'Lay your kit out tonight.'}`, link(e), `${e.code}:soon`);
-        else tell(reach(g), `${e.name} starts soon`, e.place ? `See you at ${e.place}.` : 'See you there.', link(e), `${e.code}:soon`);
+        else tell(reach(g), `${e.name} starts soon`, e.place ? `See you at ${e.place}.` : 'See you there.', link(e), `${e.code}:soon`, true);
       }
     }
     // Tell the host, once a morning at most, when something on the checklist is due.
@@ -152,13 +161,14 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
       host, code: e.code, kind: e.kind, name: e.name, cover: e.cover, tone: e.tone, starts: e.starts, tz: e.tz, place: seesPlace ? e.place : '', hidden: !!e.hide, details: e.details, cap: e.cap,
       groups: e.groups, score: e.score, legs: e.legs, status: e.status, going: heads(e), club: club ? { code: club.code, name: club.name } : null, race: race && inside ? { code: e.race_code, status: race.status } : null,
       by: list.find((g) => g.host)?.name ?? null,
-      public: !!e.public, blocked: host && !!e.blocked, city: e.city, inside: !!inside, guests: shown.map((g) => ({ ...(host && g.sos && { sos: JSON.parse(g.sos) }), id: g.id, name: g.name, face: faces.get(g.id), rsvp: g.rsvp, plus: g.plus, names: JSON.parse(g.names), pace: g.pace, team: g.team, here: !!g.here, host: !!g.host })),
+      public: !!e.public, blocked: host && !!e.blocked, city: e.city, inside: !!inside, guests: shown.map((g) => ({ ...(host && g.sos && { sos: JSON.parse(g.sos) }), ...(host && e.waiver && g.rsvp === 'yes' && { unsigned: waivers.left(e, g) }), id: g.id, name: g.name, face: faces.get(g.id), rsvp: g.rsvp, plus: g.plus, names: JSON.parse(g.names), pace: g.pace, team: g.team, here: !!g.here, host: !!g.host })),
       // The safety card has a phone number on it, so only people who are coming see it.
       safety: host || (me && me.rsvp !== 'no') ? e.safety : null,
       ...(host && { size: e.size, room: maxRacers, todo: itemsFor(e.kind, e.size).map((x) => ({ ...x, done: isDone(e, x.id) })) }),
+      waiver: e.waiver ? { body: e.waiver, version: waivers.version(e.waiver), mine: me ? waivers.signed(e, me) : [], left: me ? waivers.left(e, me) : 0 } : null, ...(host && { signedBefore: waivers.any(e) }),
       games: e.games, teams: Array.from({ length: e.teams }, (_, i) => ({ name: TEAMS[i], points: e.games.reduce((n, g) => n + (g.order ? award[g.order.indexOf(i)] ?? 0 : 0), 0) })),
       posts: q('SELECT p.id, p.body, p.loud, p.at, p.guest_id guest, g.name FROM posts p LEFT JOIN guests g ON g.id = p.guest_id WHERE p.event_id = ? ORDER BY p.id DESC LIMIT 60').all(inside ? e.id : 0).map((p) => ({ ...p, loud: !!p.loud })),
-      me: me ? { id: me.id, name: me.name, rsvp: me.rsvp, plus: me.plus, names: JSON.parse(me.names), pace: me.pace, team: me.team, here: !!me.here, sos: !!me.sos } : null,
+      me: me ? { id: me.id, name: me.name, rsvp: me.rsvp, plus: me.plus, names: JSON.parse(me.names), pace: me.pace, team: me.team, here: !!me.here, sos: !!me.sos, emailed: emailable(reach(me)) } : null,
     };
   }
 
@@ -179,9 +189,9 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
   // Also used by clubs, which make one of these each week.
   function insert(o) {
     const c = code();
-    q(`INSERT INTO events (code, host_hash, club_id, kind, name, cover, tone, starts, tz, place, hide, details, cap, legs, groups, games, teams, safety, score, created)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(c, o.host_hash, o.club_id ?? null, o.kind, o.name, o.cover, o.tone, o.starts, o.tz, o.place, o.hide, o.details, o.cap,
-      JSON.stringify(o.legs || []), JSON.stringify(o.groups || []), JSON.stringify(o.games || []), o.teams || 0, o.safety ? JSON.stringify(o.safety) : null, o.score ?? 5, now());
+    q(`INSERT INTO events (code, host_hash, club_id, kind, name, cover, tone, starts, tz, place, hide, details, cap, legs, groups, games, teams, safety, waiver, score, created)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(c, o.host_hash, o.club_id ?? null, o.kind, o.name, o.cover, o.tone, o.starts, o.tz, o.place, o.hide, o.details, o.cap,
+      JSON.stringify(o.legs || []), JSON.stringify(o.groups || []), JSON.stringify(o.games || []), o.teams || 0, o.safety ? JSON.stringify(o.safety) : null, o.waiver ?? null, o.score ?? 5, now());
     return find(c);
   }
   function addGuest(e, { name, keys, rsvp, plus = 0, names = '[]', sos = null, pace = null, host = 0, member = null }) {
@@ -237,7 +247,7 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
     else if (g.team == null && guests(e).some((x) => x.team != null)) q('UPDATE guests SET team = ? WHERE id = ?').run(smallest(sizes(e)), id);
     const host = guests(e).find((x) => x.host);
     if (host && host.id !== id && g.rsvp === 'yes' && before !== 'yes' && awake(local(e.tz, now()).mins) && once(`${e.id}:rsvp:${id}`)) {
-      tell(`g${host.id}`, `${g.name} is coming`, `${heads(e)} going to ${e.name}.`, link(e), `${e.code}:rsvp`);
+      tell(`g${host.id}`, `${g.name} is coming`, `${heads(e)} going to ${e.name}.`, link(e), `${e.code}:rsvp`, true);
     }
   }
   // Someone RSVPs from their club page: same key, no second sign-up.
@@ -332,6 +342,7 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
       const g = mine(e, b);
       if (g.rsvp !== 'yes') throw new Problem(409, 'RSVP first.');
       if (now() < e.starts - 2 * HOUR || now() > e.starts + 12 * HOUR) throw new Problem(409, 'You can check in on the day, from two hours before.');
+      if (b.on !== false && waivers.left(e, g)) throw new Problem(409, 'Sign the waiver first.');
       q('UPDATE guests SET here = ? WHERE id = ?').run(b.on === false ? 0 : 1, g.id);
     },
     teams(e, b, req) {
@@ -389,7 +400,9 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
       if (e.status === 'cancelled' || e.starts < now()) throw new Problem(409, 'Only an upcoming event can be public.');
       if (!e.safety) throw new Problem(409, 'Fill in the safety card first.');
       if (b.allowed !== true) throw new Problem(400, 'Confirm that you’re allowed to hold it there.');
-      q("UPDATE events SET public = 1, city = ?, size = COALESCE(size, 'public') WHERE id = ?").run(text(b.city, 60, 'the city'), e.id);
+      const city = text(b.city, 60, 'the city'), at = lookup(city);
+      q("UPDATE events SET public = 1, city = ?, lat = ?, lon = ?, size = COALESCE(size, 'public') WHERE id = ?").run(city, at?.lat ?? null, at?.lon ?? null, e.id);
+      return { mapped: !!at };
     },
     size(e, b, req) {
       needHost(e, req);
@@ -406,6 +419,25 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
       const card = { address: text(b.address, 160, 'the exact address'), lead: text(b.lead, 40, 'who’s in charge'), phone: phoneNumber(b.phone, 'their phone number', true), aed: text(b.aed, 160, 'the nearest AED', false), shelter: text(b.shelter, 160, 'the shelter', false), number: phoneNumber(b.number || '911', 'the emergency number', true) };
       q('UPDATE events SET safety = ? WHERE id = ?').run(JSON.stringify(card), e.id);
     },
+    // The host's own waiver, or none. New words need new signatures, so everyone coming is told.
+    waiver(e, b, req) {
+      needHost(e, req);
+      if (e.club_id && req !== LEADER) throw new Problem(409, 'Set the waiver on the club page. It covers every run.');
+      const body = b.body === null ? null : waivers.words(b.body), before = waivers.any(e);
+      if (body === e.waiver) return;
+      q('UPDATE events SET waiver = ? WHERE id = ?').run(body, e.id);
+      if (!body || e.status === 'cancelled') return;
+      const said = before ? 'The waiver changed. Please read and sign it again.' : 'There’s a waiver to sign before you check in.';
+      q('INSERT INTO posts (event_id, body, loud, at) VALUES (?,?,1,?)').run(e.id, said, now());
+      blast(e, e.name, said, guests(e).find((g) => g.host)?.id);
+    },
+    sign(e, b, req) {
+      limit(req, 'join', 400, 600_000);
+      const p = who.need(req), g = mine(e, b);
+      if (g.rsvp !== 'yes') throw new Problem(409, 'RSVP first.');
+      waivers.sign(e, g, b, p.email);
+    },
+    signatures(e, b, req) { needHost(e, req); return waivers.all(e); },
     subscribe(e, b) {
       const g = mine(e, b);
       subscribe(`g${g.id}`, b.sub, b.hello === true && ['Coach Rewind here!', `I’ll tell you if ${e.name} changes, and remind you the night before.`, link(e), `${e.code}:hello`]);
@@ -432,5 +464,6 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
     eventsCreated: q('SELECT COUNT(*) n FROM events WHERE club_id IS NULL').get().n,
     eventsWithFiveGoing: q("SELECT COUNT(*) n FROM events e WHERE club_id IS NULL AND (SELECT COUNT(*) FROM guests g WHERE g.event_id = e.id AND g.rsvp = 'yes') >= 5").get().n,
   });
-  return { find, view, create, insert, actions, sweep, ics, stats, memberRsvp, subscribe, tell, once, read, settled: () => Promise.all(pending) };
+  for (const e of q("SELECT id, city FROM events WHERE public = 1 AND lat IS NULL AND city <> ''").all()) { const at = lookup(e.city); if (at) q('UPDATE events SET lat = ?, lon = ? WHERE id = ?').run(at.lat, at.lon, e.id); }
+  return { find, view, create, insert, actions, sweep, ics, stats, memberRsvp, subscribe, tell, emailable, waivers, once, read, settled: () => Promise.all(pending) };
 }
