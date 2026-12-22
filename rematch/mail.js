@@ -1,10 +1,20 @@
-// Email through Resend's web address. With no key set, nothing is sent and the pages don't offer it.
+// Email through Mailgun or Resend, whichever has a key. With no key set, nothing is sent and the pages don't offer it.
 // Every email waits in the outbox first, so a restart or a busy mail service never loses one.
 import { createHmac, randomInt } from 'node:crypto';
 import { Problem, esc, same, token } from './lib.js';
 
 const MINUTE = 60_000, HOUR = 3_600_000, CODES_AN_HOUR = 5, ALERTS_A_DAY = 20;
-export function makeMail({ db, q, now, site, fetch, key = '', from = '', address = '', gap = 550 }) {
+// Mailgun takes a form, and the sending domain is the one in the "from" address.
+function byMailgun(key, m) {
+  const form = new URLSearchParams({ from: m.from, to: m.to[0], subject: m.subject, text: m.text, html: m.html, 'o:tracking': 'no' }); // no rewritten links, no open tracking
+  if (m.reply_to) form.set('h:Reply-To', m.reply_to);
+  for (const [k, v] of Object.entries(m.headers || {})) form.set(`h:${k}`, v);
+  const domain = m.from.match(/@([^\s<>@]+)>?\s*$/)?.[1];
+  return [`https://api.mailgun.net/v3/${domain}/messages`, { body: form, headers: { authorization: `Basic ${Buffer.from(`api:${key}`).toString('base64')}` } }];
+}
+const byResend = (key, body, id) => ['https://api.resend.com/emails', { body, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'idempotency-key': id } }];
+
+export function makeMail({ db, q, now, site, fetch, key = '', mailgun = '', from = '', address = '', gap = 550 }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT NOT NULL, rank INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, until INTEGER NOT NULL);
@@ -12,7 +22,7 @@ export function makeMail({ db, q, now, site, fetch, key = '', from = '', address
     CREATE TABLE IF NOT EXISTS mailed (email TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL, people INTEGER NOT NULL, at INTEGER NOT NULL);
   `);
-  const on = !!(key && from);
+  const on = !!((key || mailgun) && from);
   q("INSERT OR IGNORE INTO meta (key, value) VALUES ('mailsecret', ?)").run(token());
   const secret = q("SELECT value FROM meta WHERE key = 'mailsecret'").get().value, mac = (s) => createHmac('sha256', secret).update(s).digest('base64url');
 
@@ -24,18 +34,18 @@ export function makeMail({ db, q, now, site, fetch, key = '', from = '', address
       if (!row) return;
       let status = 0;
       try {
-        status = (await fetch('https://api.resend.com/emails', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), body: row.message,
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'idempotency-key': `rematch-${mac(`send:${row.id}`).slice(0, 24)}` } })).status;
+        const [url, what] = mailgun ? byMailgun(mailgun, JSON.parse(row.message)) : byResend(key, row.message, `rematch-${mac(`send:${row.id}`).slice(0, 24)}`);
+        status = (await fetch(url, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000), ...what })).status;
       } catch (e) { console.error('Email failed:', e.message); }
       if (status >= 200 && status < 300) q('DELETE FROM outbox WHERE id = ?').run(row.id);
       else {
         if (status) console.error('Email service said', status);
         // A bad address never gets better. Anything else is worth another try later.
-        const final = (status >= 400 && status < 500 && ![401, 403, 408, 409, 429].includes(status)) || row.tries >= 7;
+        const final = (status >= 400 && status < 500 && ![401, 402, 403, 404, 408, 409, 429].includes(status)) || row.tries >= 7;
         if (final) q('DELETE FROM outbox WHERE id = ?').run(row.id);
-        else q('UPDATE outbox SET tries = tries + ?, due = ? WHERE id = ?').run([401, 403, 429].includes(status) ? 0 : 1, now() + Math.min(2 * HOUR, 2 ** row.tries * MINUTE), row.id); // a refused key or a full day isn't this email's fault
+        else q('UPDATE outbox SET tries = tries + ?, due = ? WHERE id = ?').run([401, 402, 403, 404, 429].includes(status) ? 0 : 1, now() + Math.min(2 * HOUR, 2 ** row.tries * MINUTE), row.id); // a refused key or a full day isn't this email's fault
         // The service is refusing everyone, so leave the rest for later too.
-        if ([0, 401, 403, 429].includes(status) || status >= 500) { q('UPDATE outbox SET due = MAX(due, ?)').run(now() + MINUTE); return; }
+        if ([0, 401, 402, 403, 404, 429].includes(status) || status >= 500) { q('UPDATE outbox SET due = MAX(due, ?)').run(now() + MINUTE); return; }
       }
       if (gap) await new Promise((r) => setTimeout(r, gap));
     }

@@ -21,6 +21,11 @@ export async function setup(t, start = Date.UTC(2027, 0, 9, 9), more = {}) {
     now: () => time.now, adminKey: 'k', contact: 'https://example.com', ...more,
     fetch: async (url, o) => {
       if (url === 'https://api.resend.com/emails') { if (post.status === 200) letters.push({ ...JSON.parse(o.body), sentWith: o.headers }); return new Response('{}', { status: post.status }); }
+      if (url.startsWith('https://api.mailgun.net/')) {
+        const form = Object.fromEntries(new URLSearchParams(o.body.toString()));
+        if (post.status === 200) letters.push({ ...form, url, sentWith: o.headers });
+        return new Response('{}', { status: post.status });
+      }
       const name = url.split('/').at(-1);
       if (gone.has(name)) return new Response(null, { status: 410 });
       inbox.push({ to: name, headers: o.headers, ...phones[name].open(o.body) });

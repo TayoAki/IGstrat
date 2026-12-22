@@ -325,7 +325,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const page = (title, description, image = 'crew', app = '', hero = '') => html.replace('{{first}}', hero).replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
     .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg?v=2`).replace('/app.webmanifest', `${app}/app.webmanifest`);
 
-  const pages = makePages({ site: contact, contact: email, css: `${build}/style.css` });
+  const pages = makePages({ site: contact, contact: email, css: `${build}/style.css`, mailer: post.mailgun ? 'Mailgun' : 'Resend' });
   // Only pages meant for everyone may show up in search.
   const listed = (...a) => page(...a).replace('<meta name="robots" content="noindex">', '');
 
@@ -479,6 +479,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const server = httpServer(handle);
   server.on('close', () => db.close());
   server.sweep = () => { streaks.sweep(); events.sweep(); clubs.sweep(); mail.kick(); };
+  server.mail = mail;
   server.settled = async () => { await streaks.settled(); await events.settled(); await mail.settled(); };
   return server;
 }
@@ -489,7 +490,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const site = process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN && `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`) || undefined;
   const server = createApp({
-    contact: site, email: process.env.CONTACT_EMAIL, mail: { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM, address: process.env.POSTAL_ADDRESS },
+    contact: site, email: process.env.CONTACT_EMAIL, mail: { key: process.env.RESEND_API_KEY?.trim(), mailgun: process.env.MAILGUN_API_KEY?.trim(), from: process.env.EMAIL_FROM, address: process.env.POSTAL_ADDRESS },
     file: join(dir, 'rematch.db'), adminKey: process.env.ADMIN_KEY, trustProxy: process.env.TRUST_PROXY === '1',
   }).listen(port, () => console.log(`Rematch is on http://localhost:${port}`));
   const clock = setInterval(() => { try { server.sweep(); } catch (e) { console.error(e); } }, 60_000);

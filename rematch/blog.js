@@ -44,7 +44,7 @@ const POSTS = [
 const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-const privacy = (contact) => `<h1>Privacy and cookies</h1><p class="fine">Last changed ${day('2026-12-22')}. Rematch is in beta.</p>
+const privacy = (contact, mailer) => `<h1>Privacy and cookies</h1><p class="fine">Last changed ${day('2026-12-22')}. Rematch is in beta.</p>
 <h2>What we keep</h2><ul>
 <li><strong>Your account:</strong> name, email, phone if you add it, photo if you add it, and whether you agreed to our emails.</li>
 <li><strong>What you do here:</strong> races, times, scores, invites you answer, clubs, streaks, awards, comments and any extra guests you name.</li>
@@ -59,7 +59,7 @@ const privacy = (contact) => `<h1>Privacy and cookies</h1><p class="fine">Last c
 <li>Anyone with a link to a private race, invite, club, streak or board can see the names on it. Races and boards also show times and scores.</li>
 <li>Public events and clubs show their name, city, time, place and how many people are in. Names show only after you join.</li>
 <li>Your profile shows your name and photo. Results show only if you turn that on.</li>
-<li>We don’t sell your information or share it for ads. “Near me” sends your rough location, to about a kilometer, for that search only. We don’t save it. Railway hosts Rematch. Resend sends our emails, when email is on. Your browser’s maker delivers reminders.</li></ul>
+<li>We don’t sell your information or share it for ads. “Near me” sends your rough location, to about a kilometer, for that search only. We don’t save it. Railway hosts Rematch. ${mailer} sends our emails, when email is on. Your browser’s maker delivers reminders.</li></ul>
 <h2>Cookies</h2><p>Rematch sets no cookies. It saves a few things in your browser’s own storage: your sign-in, your races, your name and that you closed our notice. The app needs these to work. There are no ad or tracking tools.</p>
 <h2>Emails</h2><p>We send three kinds. <strong>Codes</strong> confirm your address or sign you in. <strong>Updates</strong> about races, clubs and streaks you joined go out when your phone can’t get messages, and only after you confirm your address. <strong>News and tips</strong> go only to people who agreed. You can turn off the last two from any email, or under You.</p><p>For news, in the US making an account means you agree, and the form says so. Elsewhere you tick a box.</p>
 <h2>Your choices</h2><ul><li>Change your name, email, phone or photo under You.</li><li>Delete your account there too. That erases your email, phone and photo. Your name and times stay in races you ran, because other people’s results depend on them. A host can remove them.</li><li>Rematch isn’t for children under 13.</li></ul>
@@ -74,13 +74,13 @@ const terms = (contact) => `<h1>Terms</h1><p class="fine">Last changed ${day('20
 <h2>The beta</h2><p>Rematch is free for now. Things may break, change or be lost, so keep your own copy of anything important.</p>
 <h2>Contact</h2><p>${contact ? `Email <a href="mailto:${esc(contact)}">${esc(contact)}</a>.` : '<a href="/contact">Send us a message</a> and we’ll answer by email.'}</p>`;
 
-export function makePages({ site = '', contact = '', css = '/style.css' }) {
+export function makePages({ site = '', contact = '', css = '/style.css', mailer = 'Resend' }) {
   const shell = (path, title, about, main, photo = 'park') => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${esc(title)}</title><meta name="description" content="${esc(about)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(about)}"><meta property="og:image" content="${site}/img/og-${photo}.jpg?v=2"><meta name="twitter:card" content="summary_large_image">${site ? `<link rel="canonical" href="${site}${path}">` : ''}<meta name="theme-color" content="#0c0e0d"><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="${css}"></head><body><main class="read"><nav class="readnav"><a class="mark" href="/">Rematch</a><a href="/blog">Blog</a><a href="/find">Find a race</a></nav>${main}<footer class="fine legal"><a href="/blog">Blog</a><a href="/privacy">Privacy and cookies</a><a href="/terms">Terms</a><a href="/contact">Contact</a></footer></main></body></html>`;
   // Built on request, because it needs a person's own link.
   const emailOff = (state, kind) => shell('/email-off', 'Email settings | Rematch', 'Turn Rematch emails off.', state === 'ask' ? `<h1>Turn off these emails?</h1><p>${kind === 'news' ? 'You won’t get news and tips from us any more.' : 'You won’t get emails when your plans change. Messages on your phone keep working.'}</p><form method="post"><button class="primary">Turn them off</button></form>` : state === 'done' ? '<h1>Done.</h1><p>Those emails are off. You can turn them back on under You.</p>' : '<h1>That link didn’t work.</h1><p>Open Rematch, tap You, and turn emails off in Settings.</p>').replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">');
   const pages = new Map([
     ['/blog', shell('/blog', 'Rematch blog', 'Plain guides to planning races, field days and run clubs.', `<h1>Plan it well.</h1><p>Plain guides to races, field days and run clubs.</p>${POSTS.map((p) => `<a class="card" href="/blog/${p.slug}"><img class="photo" loading="lazy" src="/img/${p.photo}-s.webp?v=3" alt=""><strong>${p.title}</strong><span>${p.about}</span></a>`).join('')}`)],
-    ['/privacy', shell('/privacy', 'Privacy and cookies | Rematch', 'What Rematch keeps, who sees it and how to delete it.', privacy(contact))],
+    ['/privacy', shell('/privacy', 'Privacy and cookies | Rematch', 'What Rematch keeps, who sees it and how to delete it.', privacy(contact, mailer))],
     ['/terms', shell('/terms', 'Terms | Rematch', 'The rules for using Rematch.', terms(contact))],
     ...POSTS.map((p) => [`/blog/${p.slug}`, shell(`/blog/${p.slug}`, `${p.title} | Rematch`, p.about, `<article><img class="cover" fetchpriority="high" src="/img/${p.photo}.webp?v=3" alt=""><h1>${p.title}</h1><p class="fine">${day(p.date)}</p>${p.body}</article><a class="primary button" href="/plan">Plan yours</a>`, p.photo)]),
   ]);

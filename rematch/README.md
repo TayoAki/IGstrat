@@ -86,16 +86,17 @@ Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach R
 
 ## Turning on email
 
-Nothing sends, and no page offers email, until `RESEND_API_KEY` and `EMAIL_FROM` are both set.
+Nothing sends, and no page offers email, until `EMAIL_FROM` and a key from Mailgun or Resend are set.
 
-1. Make an account at [resend.com](https://resend.com) and add your web address as a sending domain. It gives you a few DNS records to copy to wherever you bought the address.
+1. Make an account at [mailgun.com](https://www.mailgun.com) or [resend.com](https://resend.com) and add your web address as a sending domain. It gives you a few DNS records to copy to wherever you bought the address. In Mailgun, pick the US region.
 2. Make an API key there that can only send.
 3. In Railway, open the service, then Variables, and add:
 
 | Variable | Example | What it's for |
 |---|---|---|
-| `RESEND_API_KEY` | `re_...` | Lets Rematch send. Keep it secret |
-| `EMAIL_FROM` | `Rematch <hi@yourdomain.com>` | Who emails come from |
+| `MAILGUN_API_KEY` | A sending key for your domain | Lets Rematch send through Mailgun. Keep it secret |
+| `RESEND_API_KEY` | `re_...` | The same, for Resend. Mailgun wins if both are set |
+| `EMAIL_FROM` | `Rematch <hi@yourdomain.com>` | Who emails come from. With Mailgun, the part after @ must be your sending domain |
 | `POSTAL_ADDRESS` | `PO Box 1, Austin, TX` | Shown on news emails. US law requires it, so news stays off without it |
 
 Then make an account with your own email and check that a code arrives.
