@@ -1,4 +1,4 @@
-// Rematch: small private races and daily challenge boards. No dependencies; needs Node 22.13+.
+// Rematch: small private races, daily challenge boards and group streaks. No dependencies; needs Node 22.13+.
 import { createServer as httpServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -6,6 +6,8 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DAY, Problem, code, esc, hash, same, text, token } from './lib.js';
 import { makeBoards } from './boards.js';
+import { makePush } from './push.js';
+import { makeStreaks } from './streaks.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const COUNTDOWN_MS = 10_000;
@@ -13,7 +15,7 @@ const MAX_ENTRIES = 30;
 const MAX_LEGS = 24;
 const TYPES = ['run', 'relay', 'fitness', 'custom'];
 
-export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now } = {}) {
+export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now, contact = 'https://localhost', fetch = globalThis.fetch } = {}) {
   const db = new DatabaseSync(file);
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -50,6 +52,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
 
   const boards = makeBoards({ db, q, limit, now });
+  const push = makePush({ db, q, now, contact, fetch });
+  const streaks = makeStreaks({ db, q, limit, now, push });
 
   const find = (c) => {
     const race = q('SELECT * FROM races WHERE code = ?').get(c);
@@ -237,16 +241,20 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return {
       racesCreated: q('SELECT COUNT(*) n FROM races').get().n, racesRun: real.length,
       groups: groups.size, groupsRepeatedIn30Days: repeat, guests: guests.length, guestsWhoHosted: became,
-      ...boards.stats(),
+      ...boards.stats(), ...streaks.stats(),
     };
   }
 
-  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+  const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew'].map((n) => `img/${n}.webp`), 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
+  const manifest = (name, start) => JSON.stringify({
+    name, short_name: name.slice(0, 20), id: start, start_url: start, scope: '/', display: 'standalone', background_color: '#0c0e0d', theme_color: '#0c0e0d',
+    icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
+  });
   const page = (title, description) => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description));
 
   async function body(req) {
@@ -291,6 +299,15 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
         const made = boards.actions[bm[2]](boards.find(bm[1]), b, req);
         return json(200, bm[2] === 'delete' ? {} : { made, board: boards.view(boards.find(bm[1]), req) });
       }
+      if (path === '/api/push' && get) return json(200, { key: push.publicKey });
+      if (path === '/api/streaks' && req.method === 'POST') return json(201, streaks.create(await body(req), req));
+      const sm = path.match(/^\/api\/streaks\/([a-z0-9]{8})(?:\/([a-z]+))?$/);
+      if (sm && !sm[2] && get) return json(200, streaks.view(streaks.find(sm[1]), req));
+      if (sm && sm[2] && Object.hasOwn(streaks.actions, sm[2]) && req.method === 'POST') {
+        limit(req, 'write', 300, 60_000);
+        const b = await body(req), made = streaks.actions[sm[2]](streaks.find(sm[1]), b, req);
+        return json(200, sm[2] === 'delete' ? {} : { made, streak: streaks.view(streaks.find(sm[1]), req) });
+      }
       const m = path.match(/^\/api\/races\/([a-z0-9]{8})(?:\/([a-z]+))?$/);
       if (m && !m[2] && get) return json(200, view(find(m[1]), req));
       if (m && m[2] && Object.hasOwn(actions, m[2]) && req.method === 'POST') {
@@ -308,6 +325,13 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       const bp = path.match(/^\/b\/([a-z0-9]{8})(?:\/tv)?$/);
       const board = bp && q('SELECT name FROM boards WHERE code = ?').get(bp[1]);
       if (board) return send(200, page(board.name, 'See today’s challenge and post your score.'), TYPE['.html']);
+      if (path === '/app.webmanifest') return send(200, manifest('Rematch', '/'), 'application/manifest+json');
+      const sp = path.match(/^\/s\/([a-z0-9]{8})(\/app\.webmanifest)?$/);
+      const streak = sp && q('SELECT name FROM streaks WHERE code = ?').get(sp[1]);
+      // Each group installs as its own icon that opens straight on the group.
+      if (streak && sp[2]) return send(200, manifest(streak.name, `/s/${sp[1]}`), 'application/manifest+json');
+      if (streak) return send(200, page(streak.name, 'Do the list every day. Keep each other honest.').replace('/app.webmanifest', `/s/${sp[1]}/app.webmanifest`), TYPE['.html']);
+      if (path === '/streak') return send(200, page('Group streak', 'A daily list, a streak each, and friends who notice.'), TYPE['.html']);
       if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app, no accounts.'), TYPE['.html']);
       const known = ['/', '/new', '/stats'].includes(path);
       return send(known ? 200 : 404, page('Rematch', 'Turn your friends into a race. No app, no accounts.'), TYPE['.html']);
@@ -318,6 +342,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
   const server = httpServer(handle);
   server.on('close', () => db.close());
+  server.sweep = streaks.sweep;
+  server.settled = streaks.settled;
   return server;
 }
 
@@ -325,8 +351,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.env.DATA_DIR || join(dirname(PUBLIC), 'data');
   mkdirSync(dir, { recursive: true });
   const port = Number(process.env.PORT) || 3000;
+  const site = process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN && `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`) || undefined;
   const server = createApp({
+    contact: site,
     file: join(dir, 'rematch.db'), adminKey: process.env.ADMIN_KEY, trustProxy: process.env.TRUST_PROXY === '1',
   }).listen(port, () => console.log(`Rematch is on http://localhost:${port}`));
-  process.on('SIGTERM', () => { server.close(() => process.exit(0)); server.closeAllConnections(); });
+  const clock = setInterval(() => { try { server.sweep(); } catch (e) { console.error(e); } }, 60_000);
+  process.on('SIGTERM', () => {
+    clearInterval(clock); server.close(() => process.exit(0)); server.closeAllConnections(); });
 }

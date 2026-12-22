@@ -3,6 +3,7 @@ import {
   ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when,
 } from './ui.js';
 import { boardPage, createBoardPage, show } from './board.js';
+import { coach, createStreakPage, streakPage } from './streak.js';
 
 const RUN = 'Run 1 km';
 const COURSES = {
@@ -33,9 +34,14 @@ function homePage() {
   const mine = h('div', { className: 'stack' });
   const start = location.pathname;
   function fill() {
-    const all = recent(), races = all.filter((r) => r.path.startsWith('/r/')), boards = all.filter((r) => r.path.startsWith('/b/'));
+    const all = recent(), races = all.filter((r) => r.path.startsWith('/r/')), boards = all.filter((r) => r.path.startsWith('/b/')), streaks = all.filter((r) => r.path.startsWith('/s/'));
     const next = races.filter((r) => r.data.status !== 'done').sort((a, b) => (a.data.starts ?? 0) - (b.data.starts ?? 0)), past = races.filter((r) => r.data.status === 'done');
     mine.replaceChildren(...[
+      streaks.length > 0 && h('section', {}, h('h2', {}, 'Your streaks'), h('div', { className: 'rows' }, streaks.slice(0, 4).map(({ path, data }) => {
+        const me = data.members.find((m) => m.id === store.get(`streak:${path.slice(3)}`)?.member?.id), out = data.members.filter((m) => m.begun && !m.done && !m.finished).length;
+        return h('a', { className: 'action', href: path, onclick: to(path) }, h('b', { className: `flame${me?.streak ? '' : ' out'}` }, icon('flame'), me?.streak ?? '–'), h('span', {}, data.name,
+          h('small', {}, !me ? 'Tap to join' : me.finished ? 'Finished!' : !me.begun ? 'Starts soon' : me.done ? (out ? `You’re done. Waiting on ${out}.` : 'Everyone is done today.') : `Day ${me.day}: ${me.left} left today`)), icon('chevron-right'));
+      }))),
       next.length > 0 && h('section', {}, h('h2', {}, 'Up next'), next.slice(0, 3).map(({ path, data }) => h('a', { className: 'card', href: path, onclick: to(path) }, photo(photoOf(data)),
         h('span', { className: 'chip' }, data.status === 'running' ? 'Racing now' : data.starts ? countdown(data.starts) : 'Any time'), h('strong', {}, data.name),
         h('span', {}, [data.starts && when(data.starts), `${data.entries.length} in`].filter(Boolean).join(' · '))))),
@@ -57,6 +63,7 @@ function homePage() {
     mine,
     h('section', {}, h('h2', {}, 'Start a race'), h('div', { className: 'rail' }, ['fitness', 'run', 'relay', 'custom'].map((k) =>
       h('a', { className: 'card tall', href: `/new?type=${k}`, onclick: to(`/new?type=${k}`) }, photo(k === 'custom' ? 'crew' : k), h('strong', {}, TYPES[k].label), h('span', {}, TYPES[k].note))))),
+    h('section', {}, h('h2', {}, 'Keep a streak together'), h('a', { className: 'card coachcard', href: '/streak', onclick: to('/streak') }, coach('happy'), h('strong', {}, 'Group streak'), h('span', {}, '75 days, 30 days or your own. Friends notice if you skip.'))),
     h('section', {}, h('h2', {}, 'For gyms and groups'), h('a', { className: 'card short', href: '/challenge', onclick: to('/challenge') }, photo('crew'),
       h('strong', {}, 'Daily challenge board'), h('span', {}, 'One QR code. A new challenge every day.'))),
     tabs('home'),
@@ -64,7 +71,7 @@ function homePage() {
   // Show what this phone remembers straight away, then refresh it.
   Promise.allSettled(fresh.slice(0, 8).map(async ({ path }) => {
     try {
-      const data = await api(path.replace('/r/', '/races/').replace('/b/', '/boards/'));
+      const data = await api(path.replace('/r/', '/races/').replace('/b/', '/boards/').replace('/s/', '/streaks/'));
       store.set('recent', recent().map((r) => (r.path === path ? { path, data } : r)));
     } catch (e) { if (e.status === 404) forget(path); }
   })).then(() => { if (location.pathname === start) fill(); });
@@ -514,7 +521,8 @@ function statsPage() {
         row('Groups that raced again within 30 days', pct(s.groupsRepeatedIn30Days, s.groups), `${s.groupsRepeatedIn30Days} of ${s.groups} groups. Goal: 4 of the first 10.`),
         row('Guests who hosted their own', pct(s.guestsWhoHosted, s.guests), `${s.guestsWhoHosted} of ${s.guests} guests. Goal: 10%.`),
         row('Races finished', String(s.racesRun), `${s.racesCreated} created. A race counts once two people finish.`),
-        row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`));
+        row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`),
+        row('Streak groups still going in week two', pct(s.streakGroupsAlive, s.streakGroupsTwoWeeksOld), `${s.streakGroupsAlive} of ${s.streakGroupsTwoWeeksOld} groups at least two weeks old. ${s.streakPeopleReminded} of ${s.streakPeople} people have reminders on.`));
     }) }, field('Admin key', input), h('button', { className: 'primary' }, 'Show')), out);
 }
 
@@ -522,11 +530,15 @@ function route() {
   closeSheets();
   racePage.leave?.();
   boardPage.leave?.();
+  streakPage.leave?.();
   scrollTo(0, 0);
   document.title = 'Rematch';
   const m = location.pathname.match(/^\/r\/([a-z0-9]{8})$/);
   const b = location.pathname.match(/^\/b\/([a-z0-9]{8})(\/tv)?$/);
+  const s = location.pathname.match(/^\/s\/([a-z0-9]{8})$/);
   if (m) racePage(m[1]);
+  else if (s) streakPage(s[1], missing);
+  else if (location.pathname === '/streak') createStreakPage();
   else if (b) boardPage(b[1], !!b[2], missing);
   else if (location.pathname === '/challenge') createBoardPage();
   else if (location.pathname === '/stats') statsPage();

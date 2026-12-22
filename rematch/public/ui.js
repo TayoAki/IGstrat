@@ -142,11 +142,11 @@ export function beep(notes) {
 export const buzz = (pattern) => navigator.vibrate?.(pattern);
 
 // A full-screen moment: the tape snaps, paper falls, and the result lands.
-export function moment({ image, title, top, detail, button = 'See the results', extra }, ...kids) {
-  const d = h('dialog', { className: 'moment', 'aria-label': title, onclose: () => d.remove() }, photo(image),
+export function moment({ image, tone = '', before = [], title, top, detail, button = 'See the results', extra }, ...kids) {
+  const d = h('dialog', { className: `moment ${tone}`, 'aria-label': title, onclose: () => d.remove() }, image && photo(image),
     h('div', { className: 'paper', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: `left:${(i * 37) % 100}%;animation-delay:${(i % 9) * 0.13}s;rotate:${(i * 53) % 180}deg` }))),
     h('div', { className: 'tape', 'aria-hidden': 'true' }, h('i'), h('i')),
-    h('div', { className: 'stack' }, top && h('p', { className: 'chip' }, top), h('h1', {}, title), ...kids, detail && h('p', { className: 'sub' }, detail),
+    h('div', { className: 'stack' }, top && h('p', { className: 'chip' }, top), ...before, h('h1', {}, title), ...kids, detail && h('p', { className: 'sub' }, detail),
       extra, h('button', { className: extra ? '' : 'primary', onclick: () => d.close() }, button)));
   document.body.append(d);
   d.showModal();
@@ -162,7 +162,8 @@ export const forget = (path) => store.set('recent', recent().filter((r) => r.pat
 export const remember = (path, data) => store.set('recent', [{ path, data }, ...recent().filter((r) => r.path !== path)].slice(0, 12));
 export function tabs(current) {
   const board = recent().find((r) => r.path.startsWith('/b/'))?.path || '/challenge';
-  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['race', '/new', 'timer', 'Race'], ['challenge', board, 'trophy', 'Challenge']].map(([id, path, i, label]) =>
+  const streak = recent().find((r) => r.path.startsWith('/s/'))?.path || '/streak';
+  return h('nav', { className: 'tabs', 'aria-label': 'Main' }, [['home', '/', 'house', 'Home'], ['race', '/new', 'timer', 'Race'], ['challenge', board, 'trophy', 'Challenge'], ['streak', streak, 'flame', 'Streak']].map(([id, path, i, label]) =>
     h('a', { href: path, 'aria-current': id === current && 'page', onclick: link(path) }, icon(i), label)));
 }
 

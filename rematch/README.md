@@ -1,9 +1,10 @@
 # Rematch (test version)
 
-Two things, with no accounts, no app download and no npm packages:
+Three things, with no accounts, no app download and no npm packages:
 
 - **Race together:** a 5K, relay, fitness race or your own. Share a link, start on a synced countdown, tap to finish, share the results, set up a rematch. Fitness races are timed station by station: full (8 x 1 km and 8 stations), half, a no-equipment park version, or your own list.
 - **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
+- **Group streak:** 75 days, 30 days or your own. Everyone ticks the same daily list, sees each other's streak, and can nudge whoever is behind. Coach Rewind sends push reminders.
 
 ## Run it
 
@@ -21,14 +22,33 @@ Open http://localhost:3000. Run the tests with `npm test`.
 | `DATA_DIR` | Folder for the SQLite database. Default `./data`. When hosted, point it at a persistent disk or every race is lost on redeploy. |
 | `ADMIN_KEY` | Opens the numbers at `/stats`. Without it, `/stats` stays locked. |
 | `TRUST_PROXY=1` | Reads visitor IPs from `X-Real-IP` for rate limits. Set it only behind a proxy that overwrites that header. |
+| `PUBLIC_URL` | The site's address, such as `https://example.com`. Push services want a contact address, and Apple may refuse reminders without a real one. On Railway it is picked up from the public domain. |
 
-Use HTTPS when hosted. Sharing and keeping the screen awake need it. Run one copy of the server only.
+Use HTTPS when hosted. Reminders only work over HTTPS. Sharing and keeping the screen awake need it. Run one copy of the server only.
+
+## Reminders
+
+`push.js` sends standard Web Push using Node's own crypto, so there is no extra notification service to sign up for. The signing keys are made on first run and live in the database: lose the database and everyone has to turn reminders on again.
+
+| When (each person's own time) | Who gets it |
+|---|---|
+| 8:30 AM | Anyone whose yesterday is still open. It closes at noon. |
+| The time they picked, 6 PM by default | Anyone not done |
+| 9:30 PM | Anyone still not done |
+| A friend finishes | Friends still going, twice a day at most, not between 10 PM and 7 AM |
+| Everyone finishes | The whole group |
+| A friend nudges | One a day per friend, three a day in total, from a fixed list of lines |
+
+After three days with no ticks he says he is pausing, then stays quiet until that person ticks something. The words are in `words.js`.
+
+iPhones (iOS 16.4 or newer) only allow web push after the page is added to the Home Screen. That copy starts signed out, so people tap their name to carry on.
 
 ## What the test measures
 
 - **Groups that raced again within 30 days.** Goal: 4 of the first 10. A race counts once two people have a finish time.
 - **Guests who hosted their own.** Goal: 10%.
 - **Boards still busy in week two.** Three or more people posted a score on days 8 to 14.
+- **Streak groups still going in week two.** Two or more people ticked something on days 8 to 14.
 
 A person is counted by browser, so someone who switches phones or clears their data counts twice. People the host adds by hand are not counted as guests. Deleting a race removes it from the numbers.
 
@@ -40,11 +60,14 @@ A person is counted by browser, so someone who switches phones or clears their d
 - Sound needs one tap on the page first (a browser rule), and an iPhone on silent may stay quiet.
 - 30 racers per race, 500 members per board.
 - Challenge scores are self-reported. The coach can remove any score.
-- The built-in challenges have not been reviewed by a coach.
+- Ticks are self-reported, and anyone with a group's link can see names and streaks, or say "that's me" to a name.
+- The built-in challenges and daily lists have not been reviewed by a coach or doctor. The 75-day list is demanding.
+- 75 HARD is someone else's brand. The app says "75-day challenge" on purpose.
+- Coach Rewind is an original character, not based on a real person. The name has not been checked for trademarks.
 - HYROX is a trademark. The app says "fitness race" on purpose.
 - No terms, privacy policy or waiver yet. Get those checked before opening it to the public.
 - The name "Rematch" is a placeholder. Its availability has not been checked.
 
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
 
-Icons are from [Lucide](https://lucide.dev), ISC licence. The photos in `public/img` are AI-generated; the people in them are not real.
+Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach Rewind pictures in `public/img` are AI-generated; the people in them are not real.

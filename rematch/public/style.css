@@ -189,7 +189,7 @@ h3:not(:first-of-type) { margin-top: 8px; }
 .steps li { counter-increment: s; display: flex; gap: 14px; font-weight: 600; }
 .steps li::before { content: counter(s); flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--bib); color: var(--onbib); font: 700 20px/1 var(--display); }
 .steps small { display: block; font-weight: 400; }
-.mini { min-height: 44px; padding: 6px 12px; font-size: 18px; background: var(--bib); color: var(--onbib); }
+.mini { flex: none; min-height: 44px; padding: 6px 12px; font-size: 18px; background: var(--bib); color: var(--onbib); }
 .dock > p { text-align: center; margin-bottom: 8px; font-weight: 600; }
 
 #count { position: fixed; inset: 0; z-index: 3; display: grid; justify-items: center; align-content: center; gap: 22px; background: var(--ground); text-align: center; font-weight: 600; font-size: 20px; padding: 20px; }
@@ -211,6 +211,56 @@ h3:not(:first-of-type) { margin-top: 8px; }
 .paper i:nth-child(3n) { background: #fff; }
 .tape i { position: absolute; top: 38%; width: 52%; height: 34px; background: var(--bib); opacity: 0; }
 .tape i:first-child { left: 0; transform-origin: 0 50%; } .tape i:last-child { right: 0; transform-origin: 100% 50%; }
+
+/* Group streaks. Coach Rewind gets the loud yellow; ticking stays calm and dark. */
+.coach { position: relative; margin: 0 -16px; padding: calc(12px + env(safe-area-inset-top)) 16px 20px; background: repeating-linear-gradient(115deg, #ffd21f 0 34px, #ffc917 34px 68px); color: var(--onbib); display: grid; grid-template-columns: 1fr 42%; gap: 4px 10px; align-items: end; border-radius: 0 0 28px 28px; }
+.coach .round { background: #14160f; color: #fff; align-self: start; }
+.coach .where { position: absolute; left: 72px; right: 16px; top: calc(23px + env(safe-area-inset-top)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coach > div { grid-column: 1; display: grid; gap: 12px; align-self: center; padding-top: 10px; font-weight: 600; min-width: 0; }
+.coach h1 small { display: block; color: inherit; font-size: 26px; line-height: 1; }
+.coach h1:has(small) { font-size: 118px; line-height: .84; }
+.coach .plain, .coach h1:not(:has(small)) { font-size: clamp(38px, 11vw, 54px); }
+.coach .coachpic { grid-column: 2; grid-row: 1 / 3; margin-top: 48px; }
+.coachpic { width: 100%; max-height: 250px; object-fit: contain; object-position: 50% 100%; }
+.bubble { position: relative; justify-self: start; background: #fff; padding: 10px 14px; border-radius: 14px; line-height: 1.3; }
+.bubble::after { content: ""; position: absolute; right: -9px; bottom: 14px; border: 9px solid transparent; border-right: 0; border-left-color: #fff; }
+.ticks .action { min-height: 62px; margin: -8px -14px; padding: 8px 14px; width: calc(100% + 28px); font-size: 17px; }
+.box { flex: none; width: 32px; height: 32px; border-radius: 10px; border: 2px solid #68716d; display: grid; place-items: center; }
+.box .icon { opacity: 0; width: 22px !important; stroke-width: 3.5; color: var(--onbib) !important; }
+[aria-checked=true] .box { background: var(--bib); border-color: var(--bib); }
+[aria-checked=true] .box .icon { opacity: 1; }
+[aria-checked=true] span { color: var(--soft); text-decoration: line-through; }
+.late { box-shadow: inset 0 0 0 2px var(--bib); --card: #222725; background: #181b1a; }
+.flame { flex: none; display: inline-flex; align-items: center; gap: 3px; min-width: 46px; font: 700 25px/1 var(--display); color: #ff9d2e; font-variant-numeric: tabular-nums; }
+.flame .icon { width: 22px; fill: currentColor; color: inherit !important; }
+.flame.out { color: #68716d; }
+.good { color: var(--bib); }
+.remind { grid-template-columns: 96px 1fr; align-items: center; gap: 16px !important; }
+.remind .stack { gap: 12px; }
+.names { display: flex; flex-wrap: wrap; gap: 8px; }
+.names button { min-height: 46px; }
+.cells { display: grid; grid-template-columns: repeat(15, 1fr); gap: 5px; }
+.cells i { aspect-ratio: 1; border-radius: 5px; background: var(--card); }
+.cells .did { background: var(--bib); }
+.cells .miss { background: repeating-linear-gradient(135deg, #5a2f2a 0 3px, #2b1b19 3px 6px); }
+.cells .now { box-shadow: inset 0 0 0 2px var(--bib); }
+.sheet .coachpic { max-height: 170px; }
+.coachcard { background: repeating-linear-gradient(115deg, #ffd21f 0 34px, #ffc917 34px 68px); color: var(--onbib); padding-right: 46%; min-height: 200px; }
+.coachcard::after { display: none; }
+.coachcard > span:not(.chip) { color: var(--onbib); font-weight: 600; }
+.coachcard .coachpic { position: absolute; right: 8px; bottom: 6px; width: 44%; max-height: 188px; }
+.moment.gold { background: repeating-linear-gradient(115deg, #ffd21f 0 34px, #ffc917 34px 68px); color: var(--onbib); }
+.gold::after, .gold .tape { display: none; }
+.gold .paper i { background: #14160f; } .gold .paper i:nth-child(3n) { background: #2aa8a8; }
+.gold .stack { justify-items: center; text-align: center; gap: 14px; }
+.gold .stack > button { width: 100%; }
+.gold .chip, .gold .primary { background: #14160f; color: var(--bib); }
+.gold .chip { justify-self: center; }
+.gold .stack > button:not(.primary) { background: #0000001a; color: var(--onbib); }
+.gold h1 { font-size: clamp(40px, 12vw, 60px); }
+.gold .sub { color: var(--onbib); font-weight: 600; }
+.gold .coachpic { max-height: 34dvh; }
+.huge { font: 700 clamp(130px, 40vw, 190px)/.8 var(--display); font-variant-numeric: tabular-nums; }
 
 .tv main { width: 100%; padding: 0; gap: 0; }
 .tvleft { min-height: 60dvh; padding: 5vmin; gap: 2.4vmin; align-content: start; grid-template-rows: auto auto auto 1fr; }
@@ -241,6 +291,10 @@ h3:not(:first-of-type) { margin-top: 8px; }
   @keyframes stamp { from { opacity: 0; transform: scale(2.4) rotate(14deg); } }
   #count.near strong { animation: pulse 1s ease-out infinite; }
   @keyframes pulse { from { transform: scale(1.12); } to { transform: none; } }
+  .gold .coachpic { animation: bounce .5s .1s cubic-bezier(.2, 1.4, .5, 1) both; }
+  @keyframes bounce { from { transform: translateY(60px) scale(.8); opacity: 0; } }
+  .gold .huge { animation: stamp .45s .35s cubic-bezier(.2, 1.4, .5, 1) both; }
+  .box { transition: background .15s, border-color .15s; }
   .sheet[open] { animation: up .22s ease-out; }
   @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 }
