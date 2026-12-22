@@ -278,8 +278,8 @@ Checked against the Rematch code on December 22, 2026.
 | Results and pace | ✅ | Places, times, pace, share card | No age groups or file to download |
 | Head count | 🟡 | "I'm here" check-in, and the host sees who hasn't finished | Check-in and race aren't linked. No "everyone is back" check |
 | Course | ❌ | A place and a text box | No map, turns, water or toilets |
-| **Waiver** | ❌ | The checklist reminds the host to get one | Nobody signs anything in the app |
-| Emergency info | 🟡 | Safety card: exact address, AED, storm shelter, who's in charge, one-tap calls | No emergency contact for each runner |
+| **Waiver** | 🟡 | Public events ask people to accept a plain risk notice | It isn't a signed waiver, and no lawyer has checked it |
+| Emergency info | 🟡 | Safety card: exact address, AED, storm shelter, who's in charge, one-tap calls | Only public events ask runners for an emergency contact |
 | Weather | 🟡 | Checklist reminder the day before. The host can move or cancel and tell everyone | No forecast or automatic warnings |
 | Volunteers | 🟡 | Checklist reminders to find and brief helpers | No sign-up, jobs or shifts |
 | Planning checklist | ✅ | Changes with the size of the event, shows due dates, warns if a permit may be too late, reminds the host | |
@@ -298,7 +298,7 @@ Checked against the Rematch code on December 22, 2026.
 
 ## What to build next, in order
 
-1. **"I understand the risks" and an emergency contact** when people say they're going, seen only by the host. The wording needs a lawyer first.
+1. **A signed waiver.** Public events now collect a risk notice and an emergency contact, but a lawyer should check the wording.
 2. **Everyone's back:** who started, who finished, who's still out.
 3. **Course map:** upload a picture and mark start, turns, water and toilets.
 4. **Weather** on the invite, with heat and storm warnings.
