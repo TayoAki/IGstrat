@@ -122,7 +122,7 @@ test('stats count repeat groups and guests who host', async (t) => {
   await create({ hostName: 'Zed', device: 'dev-Zed' });
   assert.equal((await call('/api/stats')).status, 403);
   const { status, ...s } = await call('/api/stats', null, { 'x-admin-key': 'secret' });
-  assert.deepEqual(s, { racesCreated: 4, racesRun: 3, groups: 2, groupsRepeatedIn30Days: 1, guests: 3, guestsWhoHosted: 1 });
+  assert.deepEqual(s, { racesCreated: 4, racesRun: 3, groups: 2, groupsRepeatedIn30Days: 1, guests: 3, guestsWhoHosted: 1, boardsCreated: 0, boardsTwoWeeksOld: 0, boardsActiveInWeekTwo: 0 });
 });
 
 test('deleting a race removes it', async (t) => {

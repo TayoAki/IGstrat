@@ -1,77 +1,21 @@
-const app = document.getElementById('app');
-const store = {
-  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
-  del(k) { try { localStorage.removeItem(k); } catch { /* private mode */ } },
-};
-const rand = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const device = store.get('device') || rand();
-store.set('device', device);
+import { api, app, ask, busy, claimHost, clock, copy, device, field, go, h, homeLink, localInput, qr, shareLink, store, swap, tabs, toast, when } from './ui.js';
+import { boardPage, createBoardPage } from './board.js';
 
+const RUN = 'Run 1 km';
+const COURSES = {
+  full: { label: 'Full: 8 x 1 km and 8 stations', legs: [RUN, 'SkiErg 1,000 m', RUN, 'Sled push 50 m', RUN, 'Sled pull 50 m', RUN, 'Burpee broad jumps 80 m', RUN, 'Row 1,000 m', RUN, 'Farmers carry 200 m', RUN, 'Sandbag lunges 100 m', RUN, '100 wall balls'] },
+  half: { label: 'Half: every distance cut in two', legs: ['Run 500 m', 'SkiErg 500 m', 'Run 500 m', 'Sled push 25 m', 'Run 500 m', 'Sled pull 25 m', 'Run 500 m', 'Burpee broad jumps 40 m', 'Run 500 m', 'Row 500 m', 'Run 500 m', 'Farmers carry 100 m', 'Run 500 m', 'Sandbag lunges 50 m', 'Run 500 m', '50 wall balls'] },
+  park: { label: 'Park: no equipment', legs: ['Run 400 m', '20 burpees', 'Run 400 m', '40 lunges', 'Run 400 m', '30 squats', 'Run 400 m', '20 push-ups'] },
+};
 const TYPES = {
   run: { label: '5K run', name: 'Saturday 5K', details: '5 km. Two laps of the park.' },
   relay: { label: 'Relay', name: 'Park relay', details: '4 x 1 km. One entry per team. Tap finish when your last runner is in.' },
-  fitness: { label: 'Mini fitness race', name: 'Mini fitness race', details: '4 rounds: 400 m run, then 20 burpees, 40 lunges, 30 squats, 20 push-ups (one exercise per round).' },
+  fitness: { label: 'Fitness race', name: 'Fitness race', details: 'Agree on weights everyone can handle before you start. Racing in pairs? Use one name for the pair.' },
   custom: { label: 'Make my own', name: '', details: '' },
 };
 
-function h(tag, props = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k in el && k !== 'list') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  el.append(...kids.flat().filter((x) => x != null && x !== false));
-  return el;
-}
-
-async function api(path, { body, hostKey, headers } = {}) {
-  let res;
-  try {
-    res = await fetch(`/api${path}`, {
-      method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
-      headers: { 'content-type': 'application/json', ...(hostKey && { 'x-host-key': hostKey }), ...headers },
-      signal: AbortSignal.timeout(10_000),
-    });
-  } catch { throw Object.assign(new Error('No connection. Check your signal and try again.'), { offline: true }); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Try again.'), { status: res.status });
-  return data;
-}
-
-let toastTimer;
-function toast(message) {
-  const t = document.getElementById('toast');
-  t.textContent = message;
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
-}
-const busy = (fn) => async (e) => {
-  e.preventDefault();
-  const b = e.submitter || e.currentTarget;
-  if (b.disabled) return;
-  b.disabled = true;
-  try { await fn(e); } catch (err) { toast(err.message); } finally { b.disabled = false; }
-};
-
-function clock(ms, tenths = false) {
-  const t = Math.max(0, Math.floor(ms / 100));
-  const s = Math.floor(t / 10), hr = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
-  return `${hr ? `${hr}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}${tenths ? `.${t % 10}` : ''}`;
-}
-const when = (ms) => new Date(ms).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-const ranked = (entries) => [...entries].sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity) || a.dnf - b.dnf || a.bib - b.bib)
+const ranked = (entries) => [...entries].sort((a, b) => (a.ms ?? 1e12) - (b.ms ?? 1e12) || a.dnf - b.dnf || b.splits.length - a.splits.length || a.bib - b.bib)
   .map((e, i, all) => ({ ...e, place: e.ms == null ? null : all.findIndex((x) => x.ms === e.ms) + 1 }));
-const go = (path) => { history.pushState(null, '', path); route(); };
-
-// ---------- Create ----------
-function field(label, control, hint) {
-  return h('label', { className: 'field' }, h('span', {}, label), control, hint && h('small', {}, hint));
-}
 
 function createPage(from) {
   let type = from?.type || 'run';
@@ -86,7 +30,15 @@ function createPage(from) {
   const hostLabel = h('span', {}, 'Your name');
   const racing = h('input', { type: 'checkbox', checked: true, onchange: () => { hostName.required = racing.checked; hostField.hidden = !racing.checked; } });
   const hostField = h('label', { className: 'field' }, hostLabel, hostName, h('small', {}, 'A first name or nickname is enough. Anyone with the link can see it.'));
+  const legs = h('textarea', { rows: 8, value: (from?.legs?.length ? from.legs : COURSES.full.legs).join('\n') });
+  const course = h('select', { onchange: () => { if (course.value) legs.value = COURSES[course.value].legs.join('\n'); } },
+    Object.entries(COURSES).map(([k, c]) => h('option', { value: k }, c.label)), h('option', { value: '' }, 'My own list'));
+  if (from?.legs?.length) course.value = '';
+  legs.addEventListener('input', () => { course.value = ''; });
+  const legFields = h('div', { className: 'stack' }, field('Length', course),
+    field('Runs and stations, in order', legs, 'One per line, up to 24. Racers tap after each one, so everyone gets split times.'));
   const setType = (t) => {
+    legFields.hidden = t !== 'fitness';
     if (name.value === TYPES[type].name) name.value = TYPES[t].name;
     if (details.value === TYPES[type].details) details.value = TYPES[t].details;
     type = t;
@@ -99,6 +51,7 @@ function createPage(from) {
       body: {
         name: name.value, type, details: details.value, place: place.value, device,
         starts: starts.value ? +new Date(starts.value) : null,
+        legs: type === 'fitness' ? legs.value.split('\n') : [],
         racing: racing.checked, hostName: racing.checked ? hostName.value : '', parent: from?.code,
       },
     });
@@ -106,24 +59,26 @@ function createPage(from) {
     store.set(`race:${res.code}`, { hostKey: res.hostKey, entry: res.entry });
     go(`/r/${res.code}`);
   });
-  app.replaceChildren(
+  app.replaceChildren(...[
     h('header', { className: 'hero' },
-      h('p', { className: 'mark' }, 'Rematch'),
+      homeLink(),
       h('h1', {}, from ? 'Run it back.' : 'Turn your friends into a race.'),
       !from && h('p', {}, 'Send a link, start together, tap when you finish. No app and no accounts.')),
+    !from && tabs('/'),
     h('form', { className: 'stack', onsubmit: submit },
       h('fieldset', { className: 'types' }, h('legend', {}, 'What are you racing?'),
         Object.entries(TYPES).map(([k, t]) => h('label', {},
           h('input', { type: 'radio', name: 'type', value: k, checked: k === type, onchange: () => setType(k) }), h('span', {}, t.label)))),
       field('Race name', name),
-      field('The course', details),
+      legFields,
+      field('Details', details),
       field('Where to meet', place),
       field('When', starts),
       h('label', { className: 'check' }, racing, h('span', {}, 'I’m racing too')),
       hostField,
       h('button', { className: 'primary' }, from ? 'Create the rematch' : 'Create the race'),
       h('p', { className: 'fine' }, 'Made for small private groups, up to 30 racers. Check your park’s rules, stay off roads with traffic, and race at your own risk.')),
-  );
+  ].filter(Boolean));
 }
 
 // ---------- Race ----------
@@ -132,11 +87,7 @@ let session = 0;
 function racePage(raceCode) {
   const id = ++session, key = `race:${raceCode}`, queueKey = `finish:${raceCode}`;
   const saved = () => store.get(key) || {};
-  const fromHost = new URLSearchParams(location.hash.slice(1)).get('host');
-  if (fromHost) {
-    store.set(key, { ...saved(), hostKey: fromHost });
-    history.replaceState(null, '', location.pathname);
-  }
+  claimHost(key);
   let race, offset = 0, seen = '', timer, lock, bestTrip = Infinity;
   const live = () => id === session;
   const serverNow = () => Date.now() + offset;
@@ -161,7 +112,7 @@ function racePage(raceCode) {
   const unqueue = (f) => store.set(queueKey, queue().filter((x) => x.id !== f.id || x.at !== f.at));
   async function flush() {
     for (const f of queue()) {
-      try { await act('finish', f); unqueue(f); } catch (e) {
+      try { await act(f.leg == null ? 'finish' : 'split', f); unqueue(f); } catch (e) {
         if (e.offline || e.status >= 500 || e.status === 429) return;
         unqueue(f);
         toast(e.message);
@@ -195,32 +146,17 @@ function racePage(raceCode) {
   }
 
   const link = `${location.origin}/r/${raceCode}`;
-  const share = busy(async () => {
-    const data = { title: race.name, text: `Race me: ${race.name}`, url: link };
-    if (navigator.share) { try { await navigator.share(data); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    await copy(link, 'Link copied. Paste it in your group chat.');
-  });
-  async function copy(value, message) {
-    try { await navigator.clipboard.writeText(value); toast(message); } catch { prompt('Copy this link:', value); }
-  }
-  const ask = (question, fn) => busy(async () => { if (confirm(question)) await fn(); });
+  const share = (e) => shareLink(race.name, `Race me: ${race.name}`, link)(e);
 
   function draw() {
-    // Keep whatever someone is typing when the list updates underneath them.
-    const typing = [...app.querySelectorAll('input[data-keep]')].map((i) => [i.dataset.keep, i.value, i === document.activeElement]);
     document.title = race.name;
     document.body.classList.toggle('racing', race.status === 'running');
-    app.replaceChildren(...{ open: lobby, running, done: results }[race.status]().filter(Boolean));
-    for (const [k, v, focus] of typing) {
-      const i = app.querySelector(`input[data-keep="${k}"]`);
-      if (i && v) i.value = v;
-      if (i && focus) i.focus();
-    }
+    swap({ open: lobby, running, done: results }[race.status]());
     if (race.status === 'running') { tick(); keepAwake(); } else lock?.release?.().catch(() => {});
   }
 
   const head = () => h('header', { className: 'hero' },
-    h('a', { className: 'mark', href: '/', onclick: (e) => { e.preventDefault(); go('/'); } }, 'Rematch'),
+    homeLink(),
     h('h1', {}, race.name),
     race.starts && h('p', { className: 'when' }, when(race.starts)),
     race.place && h('p', {}, race.place),
@@ -251,6 +187,7 @@ function racePage(raceCode) {
       race.host && h('section', { className: 'panel' },
         h('h2', {}, n < 2 ? 'Get your friends in' : 'Ready when you are'),
         h('button', { className: n < 2 ? 'primary' : '', onclick: share }, 'Share the race link'),
+        h('details', { className: 'tools', 'data-keep': 'qr' }, h('summary', {}, 'Show a QR code to scan'), qr(link, 'QR code for this race')),
         n > 0 && h('button', { className: n < 2 ? '' : 'primary', onclick: ask(`Start the 10-second countdown for ${n} ${n === 1 ? 'racer' : 'racers'}?`, () => act('start')) }, 'Start the race'),
         h('p', { className: 'fine' }, 'Don’t start until everyone is at the line.')),
       h('section', {}, h('h2', {}, n === 1 ? '1 in' : `${n} in`),
@@ -260,6 +197,7 @@ function racePage(raceCode) {
             className: 'quiet', 'aria-label': `Remove ${e.name}`,
             onclick: ask(`Remove ${e.name}?`, () => act('remove', { id: e.id, key: saved().entry?.key })),
           }, e.id === me?.id && !race.host ? 'Leave' : 'Remove'))))),
+      race.legs.length > 0 && h('section', {}, h('h2', {}, 'The course'), h('ol', { className: 'legs' }, race.legs.map((l) => h('li', {}, l)))),
       race.host && addForm(),
       !race.host && h('button', { onclick: share }, 'Invite someone else'),
       race.host && hostTools(),
@@ -267,7 +205,7 @@ function racePage(raceCode) {
   }
 
   function hostTools() {
-    return h('details', { className: 'tools' }, h('summary', {}, 'Host settings'),
+    return h('details', { className: 'tools', 'data-keep': 'tools' }, h('summary', {}, 'Host settings'),
       h('button', { onclick: busy(() => copy(`${link}#host=${saved().hostKey}`, 'Host link copied. Keep it private.')) }, 'Copy my host link'),
       h('p', { className: 'fine' }, 'Use it to run this race from another phone. Anyone who has it can control the race.'),
       h('button', { className: 'danger', onclick: ask('Delete this race and everyone’s times? You can’t undo this.', async () => { await act('delete'); store.del(key); go('/'); }) }, 'Delete this race'));
@@ -276,7 +214,7 @@ function racePage(raceCode) {
   const finishTap = (entry, own) => async () => {
     const at = Math.round(serverNow());
     const body = { id: entry.id, at, startAt: race.startAt, key: own ? saved().entry.key : undefined };
-    if (queue().some((f) => f.id === entry.id && f.startAt === race.startAt)) return;
+    if (queue().some((f) => f.leg == null && f.id === entry.id && f.startAt === race.startAt)) return;
     store.set(queueKey, [...queue(), body]);
     seen = '';
     draw();
@@ -284,8 +222,31 @@ function racePage(raceCode) {
     poll();
   };
 
+  // My splits, including taps this phone hasn't sent yet.
+  const splitsOf = (me) => [...me.splits, ...queue().filter((f) => f.id === me.id && f.startAt === race.startAt && f.leg >= me.splits.length).map((f) => f.at - f.startAt)];
+  let guard = 0; // stops one press counting as two stations
+  const splitTap = (me, leg) => async () => {
+    const at = Math.round(serverNow());
+    store.set(queueKey, [...queue(), { id: me.id, key: saved().entry.key, at, leg, startAt: race.startAt }]);
+    guard = Date.now() + 1500;
+    seen = '';
+    draw();
+    await flush();
+    poll();
+  };
+  function station(me) {
+    const done = splitsOf(me), n = done.length, last = n >= race.legs.length - 1;
+    return h('section', { className: 'station' },
+      h('p', {}, `${n + 1} of ${race.legs.length}`), h('h2', { id: 'leg' }, race.legs[n]),
+      h('p', { id: 'legtime', 'data-from': done.at(-1) ?? 0 }),
+      h('button', { id: 'finish', className: 'finish', onclick: last ? finishTap(me, true) : splitTap(me, n) }, last ? 'I’ve finished' : 'Done'),
+      !last && h('p', {}, `Next: ${race.legs[n + 1]}`),
+      n > 0 && done.length === me.splits.length && h('button', { className: 'quiet', onclick: ask(`Go back to ${race.legs[n - 1]}?`, () =>
+        act('unsplit', { id: me.id, key: saved().entry.key, leg: n - 1, startAt: race.startAt })) }, 'Tapped by mistake? Go back'));
+  }
+
   function running() {
-    const me = myEntry(), saving = new Map(queue().filter((f) => f.startAt === race.startAt).map((f) => [f.id, f]));
+    const me = myEntry(), saving = new Map(queue().filter((f) => f.leg == null && f.startAt === race.startAt).map((f) => [f.id, f]));
     const waiting = me && saving.get(me.id), list = ranked(race.entries);
     const out = list.filter((e) => e.ms == null && !e.dnf && !saving.has(e.id));
     const mineDone = me && (me.ms != null || waiting);
@@ -294,7 +255,7 @@ function racePage(raceCode) {
       me && !me.dnf && (mineDone
         ? h('section', { className: 'done' }, h('p', {}, me.ms != null ? `${ordinal(list.find((e) => e.id === me.id).place)} so far` : 'Saved on your phone. Sending it when you have signal.'),
           h('strong', {}, clock(me.ms ?? waiting.at - waiting.startAt, true)))
-        : h('button', { id: 'finish', className: 'finish', onclick: finishTap(me, true) }, 'I’ve finished')),
+        : race.legs.length ? station(me) : h('button', { id: 'finish', className: 'finish', onclick: finishTap(me, true) }, 'I’ve finished')),
       race.host && out.length > 0 && h('section', {}, h('h2', {}, 'Tap a name as they cross the line'),
         h('div', { className: 'taps' }, out.map((e) => h('div', {},
           h('button', { className: 'tap', onclick: finishTap(e, false) }, h('b', {}, e.bib), e.name),
@@ -315,7 +276,9 @@ function racePage(raceCode) {
       phase.textContent = t < 0 ? 'Get ready' : race.name;
       time.textContent = t < 0 ? Math.ceil(-t / 1000) : clock(t, true);
       const f = document.getElementById('finish');
-      if (f) f.disabled = t < 0;
+      if (f) f.disabled = t < 0 || Date.now() < guard;
+      const leg = document.getElementById('legtime');
+      if (leg) leg.textContent = t < 0 ? '' : `${clock(t - leg.dataset.from)} on this one`;
       for (const b of app.querySelectorAll('.tap')) b.disabled = t < 0;
     }
     clearTimeout(tick.t);
@@ -325,8 +288,22 @@ function racePage(raceCode) {
   const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
   const board = (list, me) => h('ol', { className: 'board' }, list.map((e) => h('li', { className: e.id === me?.id ? 'me' : '' },
     h('b', {}, e.place ?? '–'), h('span', {}, e.name),
-    h('time', {}, e.ms != null ? clock(e.ms, true) : e.dnf ? 'Did not finish' : 'Racing'),
+    h('time', {}, e.ms != null ? clock(e.ms, true) : e.dnf ? 'Did not finish' : race.legs[e.splits.length] ?? 'Racing'),
     race.host && (e.ms != null || e.dnf) && h('button', { className: 'quiet', 'aria-label': `Undo ${e.name}`, onclick: ask(`Clear ${e.name}’s result${race.status === 'done' ? ' and reopen the race' : ''}?`, () => act('undo', { id: e.id })) }, 'Undo'))));
+
+  function splitTable(me) {
+    const legTimes = (e) => race.legs.map((_, i) => {
+      const end = e.splits[i] ?? (i === race.legs.length - 1 && e.splits.length === i ? e.ms : null);
+      return end == null ? null : end - (i ? e.splits[i - 1] : 0);
+    });
+    const mine = legTimes(me), all = race.entries.map(legTimes);
+    return h('section', {}, h('h2', {}, 'Your splits'), h('table', { className: 'splits' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Part'), h('th', {}, 'You'), h('th', {}, 'Fastest'))),
+      h('tbody', {}, race.legs.map((l, i) => {
+        const best = Math.min(...all.map((t) => t[i] ?? Infinity));
+        return h('tr', { className: mine[i] != null && mine[i] === best ? 'best' : '' }, h('td', {}, l), h('td', {}, mine[i] == null ? '–' : clock(mine[i])), h('td', {}, best === Infinity ? '–' : clock(best)));
+      }))));
+  }
 
   function results() {
     const me = myEntry(), list = ranked(race.entries), winner = list[0];
@@ -338,6 +315,7 @@ function racePage(raceCode) {
         ? h('section', { className: 'panel' }, h('h2', {}, 'The rematch is on.'), h('button', { className: 'primary', onclick: () => go(`/r/${race.next}`) }, 'See the rematch'))
         : race.host && h('button', { className: 'primary', onclick: () => { leave(); createPage({ ...race, hostKey: saved().hostKey }); scrollTo(0, 0); } }, 'Set up a rematch'),
       board(list, me),
+      me?.splits.length > 0 && splitTable(me),
       h('button', { onclick: busy(() => shareCard(race, list, me)) }, 'Share the results card'),
       !race.host && h('button', { onclick: () => go('/') }, 'Host your own race'),
       race.host && hostTools(),
@@ -350,7 +328,7 @@ function racePage(raceCode) {
 }
 
 function missing(message) {
-  app.replaceChildren(h('header', { className: 'hero' }, h('p', { className: 'mark' }, 'Rematch'), h('h1', {}, 'No race here.'), h('p', {}, message)),
+  app.replaceChildren(h('header', { className: 'hero' }, h('p', { className: 'mark' }, 'Rematch'), h('h1', {}, 'Nothing here.'), h('p', {}, message)),
     h('button', { className: 'primary', onclick: () => go('/') }, 'Create a race'));
 }
 
@@ -405,16 +383,21 @@ function statsPage() {
       out.replaceChildren(
         row('Groups that raced again within 30 days', pct(s.groupsRepeatedIn30Days, s.groups), `${s.groupsRepeatedIn30Days} of ${s.groups} groups. Goal: 4 of the first 10.`),
         row('Guests who hosted their own', pct(s.guestsWhoHosted, s.guests), `${s.guestsWhoHosted} of ${s.guests} guests. Goal: 10%.`),
-        row('Races finished', String(s.racesRun), `${s.racesCreated} created. A race counts once two people finish.`));
+        row('Races finished', String(s.racesRun), `${s.racesCreated} created. A race counts once two people finish.`),
+        row('Boards still busy in week two', pct(s.boardsActiveInWeekTwo, s.boardsTwoWeeksOld), `${s.boardsActiveInWeekTwo} of ${s.boardsTwoWeeksOld} boards at least two weeks old. Busy means 3 or more people posted a score on days 8 to 14. ${s.boardsCreated} boards created in total.`));
     }) }, field('Admin key', input), h('button', { className: 'primary' }, 'Show')), out);
 }
 
 function route() {
   racePage.leave?.();
+  boardPage.leave?.();
   scrollTo(0, 0);
   document.title = 'Rematch';
   const m = location.pathname.match(/^\/r\/([a-z0-9]{8})$/);
+  const b = location.pathname.match(/^\/b\/([a-z0-9]{8})(\/tv)?$/);
   if (m) racePage(m[1]);
+  else if (b) boardPage(b[1], !!b[2], missing);
+  else if (location.pathname === '/challenge') createBoardPage();
   else if (location.pathname === '/stats') statsPage();
   else if (location.pathname === '/') createPage();
   else missing('Check the link, or start a new race.');

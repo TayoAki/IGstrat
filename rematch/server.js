@@ -1,34 +1,17 @@
-// Rematch: small private races with friends. No dependencies; needs Node 22.13+.
+// Rematch: small private races and daily challenge boards. No dependencies; needs Node 22.13+.
 import { createServer as httpServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DAY, Problem, code, esc, hash, same, text, token } from './lib.js';
+import { makeBoards } from './boards.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const COUNTDOWN_MS = 10_000;
 const MAX_ENTRIES = 30;
-const DAY = 86_400_000;
+const MAX_LEGS = 24;
 const TYPES = ['run', 'relay', 'fitness', 'custom'];
-const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes
-
-const hash = (s) => createHash('sha256').update(String(s)).digest('hex');
-const token = () => randomBytes(18).toString('base64url');
-const code = () => [...randomBytes(8)].map((b) => ALPHABET[b % ALPHABET.length]).join('');
-const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-class Problem extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
-
-function text(value, max, label, required = true) {
-  const v = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
-  if (!v && required) throw new Problem(400, `Add ${label}.`);
-  if (v.length > max) throw new Problem(400, `Keep ${label} under ${max} characters.`);
-  return v;
-}
 
 export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now } = {}) {
   const db = new DatabaseSync(file);
@@ -38,16 +21,23 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     CREATE TABLE IF NOT EXISTS races (
       id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, host_hash TEXT NOT NULL,
       host_device TEXT NOT NULL, name TEXT NOT NULL, type TEXT NOT NULL, details TEXT NOT NULL,
-      place TEXT NOT NULL, starts INTEGER, status TEXT NOT NULL DEFAULT 'open',
+      place TEXT NOT NULL, starts INTEGER, legs TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'open',
       start_at INTEGER, parent TEXT, next_code TEXT, created INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS entries (
       id INTEGER PRIMARY KEY, race_id INTEGER NOT NULL REFERENCES races(id) ON DELETE CASCADE,
       bib INTEGER NOT NULL, name TEXT NOT NULL, key_hash TEXT, device TEXT,
-      finish_ms INTEGER, dnf INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
+      finish_ms INTEGER, splits TEXT NOT NULL DEFAULT '[]',
+      dnf INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS entries_race ON entries(race_id);
     CREATE INDEX IF NOT EXISTS races_host ON races(host_device);
   `);
   const q = (sql) => db.prepare(sql);
+  // Databases made before station races existed.
+  for (const [table, column] of [['races', 'legs'], ['entries', 'splits']]) {
+    if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT NOT NULL DEFAULT '[]'`);
+    }
+  }
 
   const hits = new Map();
   function limit(req, bucket, max, windowMs) {
@@ -58,6 +48,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     else if (++h.n > max) throw new Problem(429, 'Too many tries. Wait a minute and try again.');
     if (hits.size > 5000) for (const [k, v] of hits) if (v.until < t) hits.delete(k);
   }
+
+  const boards = makeBoards({ db, q, limit, now });
 
   const find = (c) => {
     const race = q('SELECT * FROM races WHERE code = ?').get(c);
@@ -87,12 +79,12 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
 
   function view(race, req) {
-    const entries = q('SELECT id, bib, name, finish_ms, dnf FROM entries WHERE race_id = ? ORDER BY bib').all(race.id);
+    const entries = q('SELECT id, bib, name, finish_ms, splits, dnf FROM entries WHERE race_id = ? ORDER BY bib').all(race.id);
     return {
       now: now(), host: isHost(race, req), code: race.code, name: race.name, type: race.type,
-      details: race.details, place: race.place, starts: race.starts, status: race.status,
+      legs: JSON.parse(race.legs), details: race.details, place: race.place, starts: race.starts, status: race.status,
       startAt: race.start_at, next: race.next_code,
-      entries: entries.map((e) => ({ id: e.id, bib: e.bib, name: e.name, ms: e.finish_ms, dnf: !!e.dnf })),
+      entries: entries.map((e) => ({ id: e.id, bib: e.bib, name: e.name, ms: e.finish_ms, splits: JSON.parse(e.splits), dnf: !!e.dnf })),
     };
   }
 
@@ -104,6 +96,8 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     const hostName = text(b.hostName, 30, 'your name', b.racing !== false);
     const device = text(b.device, 40, 'a device id');
     if (!TYPES.includes(b.type)) throw new Problem(400, 'Pick a race type.');
+    const legs = (Array.isArray(b.legs) ? b.legs : []).map((l) => text(l, 60, 'each part', false)).filter(Boolean);
+    if (legs.length === 1 || legs.length > MAX_LEGS) throw new Problem(400, `List between 2 and ${MAX_LEGS} parts, one per line.`);
     const starts = b.starts == null ? null : Number(b.starts);
     if (starts !== null && !(starts > now() - DAY && starts < now() + 730 * DAY)) {
       throw new Problem(400, 'Pick a date in the next two years.');
@@ -117,14 +111,27 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     const c = code(), hostKey = token();
     db.exec('BEGIN');
     try {
-      q(`INSERT INTO races (code, host_hash, host_device, name, type, details, place, starts, parent, created)
-         VALUES (?,?,?,?,?,?,?,?,?,?)`)
-        .run(c, hash(hostKey), device, name, b.type, details, place, starts, parent?.code ?? null, now());
+      q(`INSERT INTO races (code, host_hash, host_device, name, type, details, place, starts, legs, parent, created)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(c, hash(hostKey), device, name, b.type, details, place, starts, JSON.stringify(legs), parent?.code ?? null, now());
       const entry = b.racing === false ? null : addEntry(find(c), hostName, device);
       if (parent) q('UPDATE races SET next_code = ? WHERE id = ?').run(c, parent.id);
       db.exec('COMMIT');
       return { code: c, hostKey, entry };
     } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+
+  function tap(race, b, req) {
+    const e = entryOf(race, b.id), host = isHost(race, req);
+    const own = e.key_hash && same(hash(b.key || ''), e.key_hash);
+    if (!own && !host) throw new Problem(403, 'You can only time yourself.');
+    // A tap saved offline may arrive late, but it must belong to this start.
+    if (race.status === 'open' || b.startAt !== race.start_at) throw new Problem(409, 'That race was restarted.');
+    if (e.dnf === 1 && !host) throw new Problem(409, 'The host marked you as not finishing.');
+    const at = Number(b.at);
+    const tapped = Number.isFinite(at) && at <= now() ? at : now();
+    if (tapped < race.start_at) throw new Problem(409, 'The race has not started yet.');
+    return { e, ms: Math.round(tapped - race.start_at) };
   }
 
   const actions = {
@@ -148,20 +155,26 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       needHost(race, req);
       if (race.status !== 'running') throw new Problem(409, 'There is no running race to restart.');
       q("UPDATE races SET status = 'open', start_at = NULL WHERE id = ?").run(race.id);
-      q('UPDATE entries SET finish_ms = NULL, dnf = 0 WHERE race_id = ?').run(race.id);
+      q("UPDATE entries SET finish_ms = NULL, splits = '[]', dnf = 0 WHERE race_id = ?").run(race.id);
     },
     finish(race, b, req) {
-      const e = entryOf(race, b.id);
-      const own = e.key_hash && same(hash(b.key || ''), e.key_hash);
-      if (!own && !isHost(race, req)) throw new Problem(403, 'You can only finish yourself.');
-      // A tap saved offline may arrive late, but it must belong to this start.
-      if (race.status === 'open' || b.startAt !== race.start_at) throw new Problem(409, 'That race was restarted.');
-      if (e.finish_ms !== null) return;
-      if (e.dnf === 1 && !isHost(race, req)) throw new Problem(409, 'The host marked you as not finishing.');
-      const at = Number(b.at);
-      const tapped = Number.isFinite(at) && at <= now() ? at : now();
-      if (tapped < race.start_at) throw new Problem(409, 'The race has not started yet.');
-      q('UPDATE entries SET finish_ms = ?, dnf = 0 WHERE id = ?').run(Math.round(tapped - race.start_at), e.id);
+      const { e, ms } = tap(race, b, req);
+      if (e.finish_ms === null) q('UPDATE entries SET finish_ms = ?, dnf = 0 WHERE id = ?').run(ms, e.id);
+    },
+    split(race, b, req) {
+      const { e, ms } = tap(race, b, req);
+      const splits = JSON.parse(e.splits);
+      // A repeat of a tap we already have, or one made after the finish.
+      if (b.leg !== splits.length || (e.finish_ms !== null && ms > e.finish_ms)) return;
+      if (splits.length >= JSON.parse(race.legs).length - 1) throw new Problem(409, 'That was the last part. Tap finish.');
+      splits.push(Math.max(ms, splits.at(-1) ?? 0));
+      q('UPDATE entries SET splits = ? WHERE id = ?').run(JSON.stringify(splits), e.id);
+    },
+    unsplit(race, b, req) {
+      const { e } = tap(race, b, req);
+      const splits = JSON.parse(e.splits);
+      if (e.finish_ms !== null || b.leg !== splits.length - 1) return;
+      q('UPDATE entries SET splits = ? WHERE id = ?').run(JSON.stringify(splits.slice(0, -1)), e.id);
     },
     undo(race, b, req) {
       needHost(race, req);
@@ -207,12 +220,13 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return {
       racesCreated: q('SELECT COUNT(*) n FROM races').get().n, racesRun: real.length,
       groups: groups.size, groupsRepeatedIn30Days: repeat, guests: guests.length, guestsWhoHosted: became,
+      ...boards.stats(),
     };
   }
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'style.css', 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'qrcode.js', 'style.css', 'icon.svg', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
@@ -251,6 +265,15 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
         return json(200, stats());
       }
       if (path === '/api/races' && req.method === 'POST') return json(201, createRace(await body(req), req));
+      if (path === '/api/boards' && req.method === 'POST') return json(201, boards.create(await body(req), req));
+      const bm = path.match(/^\/api\/boards\/([a-z0-9]{8})(?:\/([a-z]+))?$/);
+      if (bm && !bm[2] && get) return json(200, boards.view(boards.find(bm[1]), req));
+      if (bm && bm[2] && Object.hasOwn(boards.actions, bm[2]) && req.method === 'POST') {
+        limit(req, 'write', 300, 60_000);
+        const b = await body(req);
+        const made = boards.actions[bm[2]](boards.find(bm[1]), b, req);
+        return json(200, bm[2] === 'delete' ? {} : { made, board: boards.view(boards.find(bm[1]), req) });
+      }
       const m = path.match(/^\/api\/races\/([a-z0-9]{8})(?:\/([a-z]+))?$/);
       if (m && !m[2] && get) return json(200, view(find(m[1]), req));
       if (m && m[2] && Object.hasOwn(actions, m[2]) && req.method === 'POST') {
@@ -265,6 +288,10 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       const r = path.match(/^\/r\/([a-z0-9]{8})$/);
       const race = r && q('SELECT * FROM races WHERE code = ?').get(r[1]);
       if (race) return send(200, page(race.name, race.status === 'done' ? 'See the results.' : 'You’re invited. Tap to join the race.'), TYPE['.html']);
+      const bp = path.match(/^\/b\/([a-z0-9]{8})(?:\/tv)?$/);
+      const board = bp && q('SELECT name FROM boards WHERE code = ?').get(bp[1]);
+      if (board) return send(200, page(board.name, 'See today’s challenge and post your score.'), TYPE['.html']);
+      if (path === '/challenge') return send(200, page('Daily challenge board', 'A new challenge for your gym every day. No app, no accounts.'), TYPE['.html']);
       const known = path === '/' || path === '/stats';
       return send(known ? 200 : 404, page('Rematch', 'Turn your friends into a race. No app, no accounts.'), TYPE['.html']);
     } catch (e) {

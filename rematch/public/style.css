@@ -75,3 +75,34 @@ button:disabled { opacity: .55; cursor: default; }
 .taps { display: grid; gap: 10px; }
 .taps > div { display: flex; gap: 6px; }
 .taps .tap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; padding: 6px; font-size: 26px; min-height: 64px; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; background: #fff; border: 1.5px solid var(--ink); border-radius: 10px; overflow: hidden; }
+.tabs a { display: grid; place-items: center; min-height: 50px; font: 600 21px/1.1 var(--display); color: var(--ink); text-decoration: none; }
+.tabs [aria-current] { background: var(--ink); color: #fff; }
+select { width: 100%; font: inherit; color: inherit; background: #fff; border: 1.5px solid #82968c; border-radius: 10px; padding: 12px; min-height: 50px; }
+.qr { width: 100%; max-width: 260px; border-radius: 10px; image-rendering: pixelated; justify-self: center; background: #fff; }
+.legs { padding-left: 32px; }
+.station { text-align: center; }
+.station h2 { font-size: clamp(38px, 11vw, 54px); }
+.station .quiet { justify-self: center; }
+.board time { text-align: right; max-width: 52%; }
+.splits { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 14px; overflow: hidden; }
+.splits th, .splits td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+.splits th + th, .splits td + td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.best { background: var(--me); font-weight: 600; }
+.goal { justify-self: start; background: var(--bib); color: #10231b; border-radius: 7px; padding: 6px 12px; font: 600 20px/1.2 var(--display); }
+.score { display: flex; gap: 10px; align-items: center; }
+.score input { font: 700 34px/1 var(--display) !important; text-align: center; flex: 1; }
+.score b { font: 700 34px/1 var(--display); }
+.tools form { padding-top: 12px; }
+.tv { background: var(--field); color: #fff; --card: #154c38; --line: #2b6650; --soft: #c0d6cb; }
+.tv main { width: 100%; min-height: 100dvh; padding: 4vmin; gap: 5vmin; align-content: start; }
+.tvleft, .tvright { align-content: start; }
+.tv h1 { font-size: clamp(44px, 10vmin, 130px); }
+.tv h2, .tv .mark { font-size: clamp(26px, 4.5vmin, 60px); }
+.tvdetails { font-size: clamp(20px, 3.4vmin, 44px); line-height: 1.35; }
+.tv .board li { min-height: 7vmin; font-size: clamp(20px, 3.2vmin, 42px); padding: 0 2vmin; }
+.tv .board b { width: 6vmin; min-width: 28px; font-size: clamp(26px, 4.4vmin, 58px); }
+.tv .board time { font-size: clamp(24px, 4vmin, 54px); }
+.scan { display: flex; align-items: center; gap: 3vmin; font-size: clamp(18px, 3vmin, 40px); font-weight: 600; }
+.scan .qr { width: 26vmin; min-width: 140px; }
+@media (min-width: 900px) and (orientation: landscape) { .tv main { grid-template-columns: 1fr 1fr; } }

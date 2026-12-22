@@ -1,6 +1,9 @@
 # Rematch (test version)
 
-Small private races with friends. Create a race, share the link, start on a synced countdown, tap to finish, share the results, set up a rematch. No accounts, no app download, no npm packages.
+Two things, with no accounts, no app download and no npm packages:
+
+- **Race together:** a 5K, relay, fitness race or your own. Share a link, start on a synced countdown, tap to finish, share the results, set up a rematch. Fitness races are timed station by station: full (8 x 1 km and 8 stations), half, a no-equipment park version, or your own list.
+- **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
 
 ## Run it
 
@@ -25,6 +28,7 @@ Use HTTPS when hosted. Sharing and keeping the screen awake need it. Run one cop
 
 - **Groups that raced again within 30 days.** Goal: 4 of the first 10. A race counts once two people have a finish time.
 - **Guests who hosted their own.** Goal: 10%.
+- **Boards still busy in week two.** Three or more people posted a score on days 8 to 14.
 
 A person is counted by browser, so someone who switches phones or clears their data counts twice. People the host adds by hand are not counted as guests. Deleting a race removes it from the numbers.
 
@@ -33,6 +37,11 @@ A person is counted by browser, so someone who switches phones or clears their d
 - Times are taps, not GPS or chip timing. Nothing checks the distance.
 - Host control lives in the browser that created the race. Use "Copy my host link" as a backup.
 - Anyone with a race link can see the names in it.
-- 30 racers per race.
+- 30 racers per race, 500 members per board.
+- Challenge scores are self-reported. The coach can remove any score.
+- The built-in challenges have not been reviewed by a coach.
+- HYROX is a trademark. The app says "fitness race" on purpose.
 - No terms, privacy policy or waiver yet. Get those checked before opening it to the public.
 - The name "Rematch" is a placeholder. Its availability has not been checked.
+
+`public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
