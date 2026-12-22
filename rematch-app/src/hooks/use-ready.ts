@@ -5,8 +5,8 @@ import { AppState } from 'react-native';
 import type { Fix } from '@/tracking/engine';
 import * as gps from '@/tracking/gps';
 
-/** Whether we may use location, and where you are. Watches only while this screen is showing. */
-export function useReady() {
+/** Whether we may use location, and where you are. Watches only while this screen is showing and it's `wanted`. */
+export function useReady(wanted = true) {
   const [access, setAccess] = useState<gps.Access | null>(null);
   const [fix, setFix] = useState<Fix | null>(null);
   const [showing, setShowing] = useState(false);
@@ -29,7 +29,7 @@ export function useReady() {
   );
 
   useEffect(() => {
-    if (access !== 'ok' || !showing) return;
+    if (access !== 'ok' || !showing || !wanted) return;
     let stop: (() => void) | null = null;
     let left = false;
     gps.watch(setFix, check).then((s) => (left ? s() : (stop = s)), check);
@@ -37,7 +37,7 @@ export function useReady() {
       left = true;
       stop?.();
     };
-  }, [access, showing, check]);
+  }, [access, showing, wanted, check]);
 
   return { access, fix, turnOn: () => void gps.ask().then(setAccess, check) };
 }

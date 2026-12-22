@@ -26,7 +26,7 @@ test('invite: RSVP, plus-ones, limit, claiming a name, hidden address', async (t
   assert.equal((await call(url, null, as(ben))).place, '');
   assert.equal((await call(`${url}/rsvp`, { ...cy, rsvp: 'yes' })).view.going, 2);
   assert.equal((await call(`${url}/rsvp`, { name: 'cy', rsvp: 'no' })).status, 409);
-  assert.equal((await call(`${url}/rsvp`, { name: 'cy', rsvp: 'no', claim: true })).view.guests.find((g) => g.name === 'Cy').rsvp, 'no');
+  assert.equal((await call(`${url}/rsvp`, { name: 'cy', rsvp: 'no', claim: true }, host(e))).view.guests.find((g) => g.name === 'Cy').rsvp, 'no');
   for (const plus of [-1, 6, 1.5]) assert.equal((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus })).status, 400);
 });
 
@@ -36,13 +36,13 @@ test('invite: only the host controls it, and people only touch their own things'
   for (const v of ['update', 'edit', 'cancel', 'race', 'delete', 'teams', 'games', 'result', 'move']) assert.equal((await call(`${url}/${v}`, { ...ben, ...plan, body: 'x' }, as(ben))).status, 403, v);
   assert.equal((await call(`${url}/rsvp`, { id: cy.id, key: ben.key, rsvp: 'no' })).status, 403);
   await call(`${url}/comment`, { ...cy, body: 'hi' });
-  const post = (await call(url)).posts[0];
+  const post = (await call(url, null, as(ben))).posts[0];
   assert.equal((await call(`${url}/unpost`, { ...ben, post: post.id })).status, 403);
   assert.equal((await call(`${url}/remove`, { guest: cy.id, key: ben.key })).status, 403);
-  assert.equal((await call(`${url}/unpost`, { ...cy, post: post.id })).view.posts.length, 0);
+  assert.equal((await call(`${url}/unpost`, { ...cy, post: post.id }, as(cy))).view.posts.length, 0);
   assert.equal((await call(`${url}/remove`, { guest: e.me.id }, host(e))).status, 409);
-  assert.equal((await call(`${url}/remove`, cy)).view.guests.length, 2);
-  assert.ok(!JSON.stringify(await call(url)).includes(ben.key));
+  assert.equal((await call(`${url}/remove`, cy, host(e))).view.guests.length, 2);
+  assert.ok(!JSON.stringify(await call(url, null, host(e))).includes(ben.key));
 });
 
 test('invite: messages, reminders, plan changes and cancelling', async (t) => {
@@ -78,7 +78,7 @@ test('field day: even teams, results, points, undo', async (t) => {
   let v = (await call(`${url}/teams`, {}, host(e))).view;
   const size = (i) => v.guests.reduce((n, g) => n + (g.team === i ? 1 + g.plus : 0), 0);
   assert.deepEqual([0, 1, 2].map(size).sort(), [3, 3, 4]);
-  v = (await call(`${url}/rsvp`, { name: 'Late', rsvp: 'yes' })).view;
+  v = (await call(`${url}/rsvp`, { name: 'Late', rsvp: 'yes' }, host(e))).view;
   assert.ok(v.guests.find((g) => g.name === 'Late').team != null);
   assert.equal(v.guests.find((g) => g.name === 'Maybe').team, null);
   const result = (game, order) => call(`${url}/result`, { game, order }, host(e));
@@ -101,7 +101,7 @@ test('invite turns into a race with the guest list on the start line', async (t)
   assert.deepEqual([race.host, race.legs.length, race.entries.map((x) => x.name)], [true, 2, ['Ana', 'Ben']]);
   assert.equal((await call(`${url}/race`, { device: 'd1' }, host(e))).made.code, r.code);
   assert.equal((await call(`/races/${r.code}/join`, { name: 'Ben', device: 'd2' })).status, 200);
-  assert.equal((await call(url)).race.status, 'open');
+  assert.equal((await call(url, null, host(e))).race.status, 'open');
 });
 
 test('calendar file and link previews', async (t) => {
@@ -191,7 +191,7 @@ test('club: co-leaders and awards', async (t) => {
 test('invite to race: everyone lands on the start list, plus-ones too, and late answers follow', async (t) => {
   const { call } = await setup(t), e = await call('/events', { ...plan, cap: null }), url = `/events/${e.code}`, names = async (c) => (await call(`/races/${c}`)).entries.map((x) => x.name);
   const ben = (await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'yes', plus: 3, names: ['Dee', 'Ana'] })).made;
-  assert.deepEqual((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 3 })).view.guests[1].names, ['Dee', 'Ana'], 'leaving names out keeps them');
+  assert.deepEqual((await call(`${url}/rsvp`, { ...ben, rsvp: 'yes', plus: 3 }, host(e))).view.guests[1].names, ['Dee', 'Ana'], 'leaving names out keeps them');
   for (let i = 0; i < 38; i++) assert.equal((await call(`${url}/rsvp`, { name: `R${i}`, rsvp: 'yes' })).status, 200);
   const race = (await call(`${url}/race`, { ...e.me, device: 'd-ana' }, host(e))).made;
   let list = await names(race.code);

@@ -8,12 +8,16 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@site/*": [
+        "../rematch/public/*"
       ]
     },
     "allowImportingTsExtensions": true,
     "types": [
       "node"
-    ]
+    ],
+    "allowJs": true
   },
   "include": [
     "**/*.ts",

@@ -154,9 +154,9 @@ export function makeEvents({ db, q, limit, now, who, push, races, maxRacers, sit
     const [id, key] = String(req.headers['x-member'] || '').split('.'), list = guests(e), host = isHost(e, req);
     const me = list.find((g) => g.id === Number(id) && owns(g, key)), seesPlace = !e.hide || host || (me && me.rsvp !== 'no');
     const award = points(e.teams), race = e.race_code && q('SELECT status FROM races WHERE code = ?').get(e.race_code);
-    const club = e.club_id && q('SELECT code, name, public FROM clubs WHERE id = ?').get(e.club_id);
-    // People who found a public event see how many are going, not who.
-    const inside = !(e.public || club?.public) || host || (me && me.rsvp !== 'no'), shown = inside ? list : list.filter((g) => g.host || g === me), faces = who.faces('event', shown.map((g) => g.id));
+    const club = e.club_id && q('SELECT code, name FROM clubs WHERE id = ?').get(e.club_id);
+    // Until you answer, you see how many are going, not who. The guest list, the chat and the race open up once you're going or a maybe.
+    const inside = host || (me && me.rsvp !== 'no'), shown = inside ? list : list.filter((g) => g.host || g === me), faces = who.faces('event', shown.map((g) => g.id));
     return {
       host, code: e.code, kind: e.kind, name: e.name, cover: e.cover, tone: e.tone, starts: e.starts, tz: e.tz, place: seesPlace ? e.place : '', hidden: !!e.hide, details: e.details, cap: e.cap,
       groups: e.groups, score: e.score, legs: e.legs, status: e.status, going: heads(e), club: club ? { code: club.code, name: club.name } : null, race: race && inside ? { code: e.race_code, status: race.status } : null,

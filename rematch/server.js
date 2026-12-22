@@ -360,6 +360,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
       const { pathname: path, searchParams } = new URL(req.url, 'http://x');
       const get = req.method === 'GET' || req.method === 'HEAD';
       if (path === '/health') return json(200, { ok: true });
+      if (path === '/api/app' && get) return json(200, { mail: mail.on });
       if (path === '/api/stats' && get) {
         limit(req, 'stats', 30, 60_000);
         if (!adminKey || !same(hash(req.headers['x-admin-key'] || ''), hash(adminKey))) throw new Problem(403, 'Wrong key.');

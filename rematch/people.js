@@ -165,6 +165,21 @@ export function makePeople({ db, q, limit, now, mail, push }) {
       return { me: session(Number(q('INSERT INTO people (code, name, created, email, phone, news, agreed, how) VALUES (?,?,?,?,?,?,?,?)').run(code(), name, now(), email, phone, news ? 1 : 0, news ? now() : null, news ? (auto ? WORDS.us : WORDS.box) : null).lastInsertRowid)) };
     },
     view: (b, req) => own(need(req)),
+    // Everything the app's first screen shows: invites, and races that didn't come from one.
+    home(b, req) {
+      const p = need(req), mine = (kind) => q('SELECT code FROM links WHERE kind = ?1 AND person_id = ?2 UNION SELECT code FROM hosting WHERE kind = ?1 AND person_id = ?2').all(kind, p.id).map((r) => r.code);
+      const hosting = (kind, c) => !!q('SELECT 1 FROM hosting WHERE kind = ? AND code = ? AND person_id = ?').get(kind, c, p.id), row = (kind, c) => q('SELECT ref FROM links WHERE kind = ? AND code = ? AND person_id = ?').get(kind, c, p.id)?.ref ?? 0;
+      const invites = mine('event').map((c) => {
+        const e = q("SELECT id, code, name, kind, cover, starts, tz, status, race_code FROM events WHERE code = ?").get(c);
+        return e && { code: e.code, name: e.name, kind: e.kind, cover: e.cover, starts: e.starts, tz: e.tz, status: e.status, race: e.race_code, host: hosting('event', c), rsvp: q('SELECT rsvp FROM guests WHERE id = ?').get(row('event', c))?.rsvp ?? null,
+          going: q("SELECT COALESCE(SUM(1 + plus), 0) n FROM guests WHERE event_id = ? AND rsvp = 'yes'").get(e.id).n };
+      }).filter(Boolean), used = new Set(invites.map((e) => e.race));
+      const races = mine('race').filter((c) => !used.has(c)).map((c) => {
+        const r = q('SELECT id, code, name, type, starts, start_at, status, created FROM races WHERE code = ?').get(c);
+        return r && { code: r.code, name: r.name, type: r.type, starts: r.start_at ?? r.starts, status: r.status, made: r.created, host: hosting('race', c), racers: q('SELECT COUNT(*) n FROM entries WHERE race_id = ?').get(r.id).n, ms: q('SELECT finish_ms FROM entries WHERE id = ?').get(row('race', c))?.finish_ms ?? null };
+      }).filter(Boolean);
+      return { invites, races };
+    },
     edit(b, req) {
       const p = need(req);
       if (b.name !== undefined) q('UPDATE people SET name = ? WHERE id = ?').run(text(b.name, 30, 'your name'), p.id);

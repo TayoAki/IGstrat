@@ -49,7 +49,7 @@ const privacy = (contact) => `<h1>Privacy and cookies</h1><p class="fine">Last c
 <li><strong>Your account:</strong> name, email, phone if you add it, photo if you add it, and whether you agreed to our emails.</li>
 <li><strong>What you do here:</strong> races, times, scores, invites you answer, clubs, streaks, awards, comments and any extra guests you name.</li>
 <li><strong>Signed waivers:</strong> if a host asks for one, the names you type, the time, your account email and the words you signed. The host can download them. They’re kept as the host’s record, even if you leave the event or delete your account. They go when the host deletes the event.</li>
-<li><strong>GPS distance:</strong> only if you turn it on for a race. Your phone works out how far you went and sends us that number. Your route stays on your phone. Anyone who can see the race can see the number.</li>
+<li><strong>GPS distance:</strong> only if you turn it on for a race, or allow location in our app. Your phone works out how far you went and sends us that number. Your route stays on your phone. Anyone who can see the race can see the number.</li>
 <li><strong>Messages you send us:</strong> your email and message, for up to 180 days.</li>
 <li><strong>Emergency contacts:</strong> only for public events. Only you and the event’s host can see yours, and it’s erased 30 days after the event.</li>
 <li><strong>Reminders:</strong> if you turn them on, the address your browser gives us to reach that phone.</li>

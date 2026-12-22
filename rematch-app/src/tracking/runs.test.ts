@@ -133,3 +133,33 @@ test('numbers read the way runners expect', () => {
   assert.equal(averagePace(5000, 1_500_000, 'km'), '5:00');
   assert.equal(averagePace(5, 1000, 'km'), '–:––');
 });
+
+const TAG: runs.RaceTag = { code: 'abcdefgh', name: 'Park 5K', id: 7, key: 'k', startAt: T, offset: 0, target: 1000, auto: true };
+
+test('a race run knows the moment it reached the distance', () => {
+  const db = open();
+  runs.startRun(db, 'r', T, TAG);
+  assert.equal(runs.crossedAt(db, 'r', 1000), null);
+  runs.addFixes(db, jog(T, 420)); // 3 m/s
+  assert.deepEqual(runs.raceOf(runs.openRun(db)), TAG);
+  const at = runs.crossedAt(db, 'r', 1000)!;
+  assert.ok(Math.abs((at - T) / 1000 - 1000 / 3) < 8, `${(at - T) / 1000}s for 1000 m at 3 m/s`);
+  const { meters } = runs.openRun(db)!;
+  assert.equal(runs.crossedAt(db, 'r', meters + 50), null);
+  assert.equal(runs.runFor(db, TAG.code), null); // not until it's finished
+  runs.finishRun(db, T + 420_000);
+  assert.equal(runs.runFor(db, TAG.code)?.id, 'r');
+  assert.equal(runs.runFor(db, 'other123'), null);
+});
+
+test('a phone with the first version of the app keeps its runs', () => {
+  const db = open();
+  runs.startRun(db, 'old', T);
+  runs.addFixes(db, jog(T, 60));
+  runs.finishRun(db, T + 60_000);
+  db.execSync('ALTER TABLE runs DROP COLUMN race; DROP TABLE outbox; PRAGMA user_version = 1;');
+  runs.setUp(db);
+  runs.setUp(db);
+  assert.equal(runs.finishedRuns(db).length, 1);
+  assert.equal(runs.raceOf(runs.getRun(db, 'old')), null);
+});

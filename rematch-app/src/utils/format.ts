@@ -10,6 +10,9 @@ export function clock(ms: number) {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mmss}` : mmss;
 }
 
+/** With tenths, for a race: "25:07.3". */
+export const raceClock = (ms: number) => `${clock(ms)}.${Math.floor((ms % 1000) / 100)}`;
+
 const NONE = '–:––';
 export function pace(metersPerSecond: number | null, unit: Unit) {
   if (!metersPerSecond || metersPerSecond < 0.4) return NONE;

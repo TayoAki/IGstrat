@@ -39,7 +39,7 @@ export function Recording() {
     heard.current = laps;
   }, [laps]);
 
-  if (!run) return leaving ? null : <Redirect href="/" />;
+  if (!run) return leaving ? null : <Redirect href="/track" />;
 
   const act = (work: () => Promise<unknown>) => async () => {
     setBusy(true);
@@ -72,7 +72,7 @@ export function Recording() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.numbers}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Hide run" hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={styles.hide}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Hide run" hitSlop={12} onPress={() => (router.canGoBack() ? router.back() : router.replace('/track'))} style={styles.hide}>
           <Icon name={DOWN} size={26} color={colors.soft} />
         </Pressable>
         <View accessible accessibilityLabel={`Distance: ${distance(run.meters, unit)} ${unit === 'km' ? 'kilometers' : 'miles'}`} style={styles.distance}>

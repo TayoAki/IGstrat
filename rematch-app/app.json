@@ -10,7 +10,9 @@
     "backgroundColor": "#0c0e0d",
     "ios": {
       "bundleIdentifier": "com.rematch.run",
-      "config": { "usesNonExemptEncryption": false }
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.rematch.run",
@@ -20,12 +22,23 @@
         "foregroundImage": "./assets/images/android-foreground.png",
         "monochromeImage": "./assets/images/android-monochrome.png"
       },
-      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"]
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ]
     },
-    "web": { "output": "single" },
+    "web": {
+      "output": "single"
+    },
     "plugins": [
       "expo-router",
-      ["expo-splash-screen", { "backgroundColor": "#0c0e0d", "image": "./assets/images/splash.png", "imageWidth": 120 }],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0c0e0d",
+          "image": "./assets/images/splash.png",
+          "imageWidth": 120
+        }
+      ],
       [
         "expo-location",
         {
@@ -40,8 +53,14 @@
       ],
       "expo-sqlite",
       "expo-font",
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      ["expo-secure-store", { "faceIDPermission": false }],
+      "expo-image",
+      "@react-native-community/datetimepicker"
     ],
-    "experiments": { "typedRoutes": true, "reactCompiler": true }
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
   }
 }

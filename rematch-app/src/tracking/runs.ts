@@ -26,7 +26,27 @@ export type Run = {
   meters: number;
   /** When a reading last arrived, good or bad. */
   heardAt: number;
+  /** The race this run is for, as saved by `startRun`. */
+  race: string | null;
 };
+
+/** What a run needs to send in its own finish time. */
+export type RaceTag = {
+  code: string;
+  name: string;
+  /** My entry, and the key that proves it. */
+  id: number;
+  key: string;
+  /** The start, on the server's clock. */
+  startAt: number;
+  /** Add this to the phone's clock to get the server's. */
+  offset: number;
+  /** Meters. Null when the distance isn't known. */
+  target: number | null;
+  /** Finish by itself when GPS reaches the distance. */
+  auto: boolean;
+};
+export const raceOf = (run: Run | null) => (run?.race ? (JSON.parse(run.race) as RaceTag) : null);
 
 export type Point = {
   at: number;
@@ -40,12 +60,11 @@ export type Point = {
   gap: boolean;
 };
 
-const COLUMNS = 'id, startedAt, endedAt, resumedAt, activeMs, meters, heardAt';
+const COLUMNS = 'id, startedAt, endedAt, resumedAt, activeMs, meters, heardAt, race';
 
 export function setUp(db: Db) {
   const { user_version: version } = db.getFirstSync<{ user_version: number }>('PRAGMA user_version', [])!;
-  if (version >= 1) return;
-  db.withTransactionSync(() =>
+  if (version < 1) db.withTransactionSync(() =>
     db.execSync(`
       CREATE TABLE runs (
         id TEXT PRIMARY KEY, startedAt INTEGER NOT NULL, endedAt INTEGER, resumedAt INTEGER,
@@ -61,6 +80,14 @@ export function setUp(db: Db) {
       PRAGMA user_version = 1;
     `)
   );
+  if (version < 2)
+    db.withTransactionSync(() =>
+      db.execSync(`
+        ALTER TABLE runs ADD COLUMN race TEXT;
+        CREATE TABLE outbox (id INTEGER PRIMARY KEY, race TEXT NOT NULL, verb TEXT NOT NULL, body TEXT NOT NULL);
+        PRAGMA user_version = 2;
+      `)
+    );
 }
 
 export const activeMs = (run: Run, now: number) =>
@@ -78,11 +105,24 @@ export const pointsOf = (db: Db, id: string): Point[] =>
     )
     .map((p) => ({ ...p, gap: p.gap === 1 }));
 
-export function startRun(db: Db, id: string, now: number) {
-  db.runSync('INSERT INTO runs (id, startedAt, resumedAt, heardAt, engine) VALUES (?, ?, ?, ?, ?)', [
-    id, now, now, now, JSON.stringify(newEngine()),
+export function startRun(db: Db, id: string, now: number, race: RaceTag | null = null) {
+  db.runSync('INSERT INTO runs (id, startedAt, resumedAt, heardAt, engine, race) VALUES (?, ?, ?, ?, ?, ?)', [
+    id, now, now, now, JSON.stringify(newEngine()), race && JSON.stringify(race),
   ]);
 }
+
+/** The moment a run reached this distance, worked out between readings. Null if it hasn't. */
+export function crossedAt(db: Db, id: string, meters: number): number | null {
+  const after = db.getFirstSync<Point>('SELECT at, meters FROM points WHERE runId = ? AND meters >= ? ORDER BY seq LIMIT 1', [id, meters]);
+  if (!after) return null;
+  const before = db.getFirstSync<Point>('SELECT at, meters FROM points WHERE runId = ? AND meters < ? ORDER BY seq DESC LIMIT 1', [id, meters]);
+  if (!before) return after.at;
+  return Math.round(before.at + ((meters - before.meters) / (after.meters - before.meters)) * (after.at - before.at));
+}
+
+/** The saved run from a race, so results can link to your route. */
+export const runFor = (db: Db, code: string) =>
+  db.getFirstSync<Run>(`SELECT ${COLUMNS} FROM runs WHERE endedAt IS NOT NULL AND json_extract(race, '$.code') = ? ORDER BY startedAt DESC`, [code]);
 
 /** Saves a batch of readings, oldest first. Returns the points that counted. */
 export function addFixes(db: Db, fixes: Fix[]): Point[] {

@@ -9,10 +9,10 @@ import { RunMap } from '@/components/run-map';
 import { Words } from '@/components/words';
 import { colors, radius, spacing } from '@/theme';
 import type { Access } from '@/tracking/gps';
-import { start, useLive } from '@/tracking/recorder';
+import { runPath, start, useLive } from '@/tracking/recorder';
 
-import { GpsBadge } from './gps-badge';
-import { useReady } from './use-ready';
+import { GpsBadge } from '@/components/gps-badge';
+import { useReady } from '@/hooks/use-ready';
 
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
 
@@ -28,7 +28,8 @@ const help: Record<Exclude<Access, 'ok'>, { title: string; body: string; button:
 export function Start() {
   const insets = useSafeAreaInsets();
   const { access, fix, turnOn } = useReady();
-  const running = useLive().run != null;
+  const { run } = useLive();
+  const running = run != null;
   const [busy, setBusy] = useState(false);
   const [height, setHeight] = useState(0);
 
@@ -59,7 +60,7 @@ export function Start() {
       {access && (
         <View style={styles.panel} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
           {running ? (
-            <Button title="Back to your run" onPress={() => router.push('/recording')} />
+            <Button title={run.race ? 'Back to your race' : 'Back to your run'} onPress={() => router.push(runPath(run))} />
           ) : problem ? (
             <>
               <Words as="title" accessibilityRole="header">{problem.title}</Words>

@@ -18,6 +18,7 @@ export const colors = {
   bad: '#ff8b7c',
   good: '#7fe0a3',
   veil: 'rgba(12, 14, 13, 0.88)',
+  clear: 'rgba(12, 14, 13, 0.1)',
 } as const;
 
 export const spacing = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as const;
@@ -27,6 +28,7 @@ const display = 'BarlowCondensed_700Bold';
 const displaySemi = 'BarlowCondensed_600SemiBold';
 export const type = {
   giant: { fontFamily: display, fontSize: 112, lineHeight: 112, color: colors.ink, fontVariant: ['tabular-nums'] },
+  huge: { fontFamily: display, fontSize: 48, lineHeight: 50, color: colors.ink },
   number: { fontFamily: display, fontSize: 34, lineHeight: 38, color: colors.ink, fontVariant: ['tabular-nums'] },
   title: { fontFamily: display, fontSize: 28, lineHeight: 32, color: colors.ink },
   button: { fontFamily: displaySemi, fontSize: 22, lineHeight: 26, color: colors.ink },

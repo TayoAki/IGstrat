@@ -47,7 +47,7 @@ export function Runs() {
             <View style={styles.empty}>
               <Words as="title">No runs yet</Words>
               <Words style={{ color: colors.soft, textAlign: 'center' }}>Your runs show up here. Only you can see them.</Words>
-              <Button title="Go for a run" onPress={() => router.navigate('/')} />
+              <Button title="Go for a run" onPress={() => router.navigate('/track')} />
             </View>
           ) : undefined
         }

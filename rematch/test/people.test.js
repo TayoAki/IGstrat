@@ -46,12 +46,12 @@ test('profile: nobody can take a linked name or link one they can’t prove', as
   const claim = await call(`${url}/rsvp`, { name: 'Ben', rsvp: 'no', claim: true }, as(bad));
   assert.deepEqual([claim.status, /has an account/.test(claim.error)], [409, true]);
   await call('/me/sync', { items: [item('event', e.code, ben)] }, as(bad));
-  assert.equal((await call(url)).guests.find((g) => g.name === 'Ben').face.code, (await call('/me/view', {}, as(me))).code, 'first link stays');
+  assert.equal((await call(url, null, { 'x-host-key': e.hostKey })).guests.find((g) => g.name === 'Ben').face.code, (await call('/me/view', {}, as(me))).code, 'first link stays');
   // The row goes, the link goes, and the next guest to get that row number is nobody's.
   await call(`${url}/remove`, ben);
   const cy = (await call(`${url}/rsvp`, { name: 'Cy', rsvp: 'yes' })).made;
   assert.equal(cy.id, ben.id);
-  assert.equal((await call(url)).guests.find((g) => g.name === 'Cy').face?.code === (await call('/me/view', {}, as(me))).code, false);
+  assert.equal((await call(url, null, { 'x-host-key': e.hostKey })).guests.find((g) => g.name === 'Cy').face?.code === (await call('/me/view', {}, as(me))).code, false);
   assert.deepEqual((await call('/me/sync', { items: [] }, as(me))).items, []);
   for (const v of ['view', 'edit', 'sync', 'passkey', 'move', 'signout', 'delete']) assert.equal((await call(`/me/${v}`, {}, { 'x-person': '' })).status, 401, v);
   assert.equal((await call('/me/view', {}, { 'x-person': `${me.id}.${bad.key}` })).status, 401);

@@ -6,5 +6,5 @@ import { receive } from './recorder';
 
 TaskManager.defineTask<{ locations: LocationObject[] }>(TASK, async ({ data, error }) => {
   // An error here means GPS dropped out for a moment. The screen says so when readings go quiet.
-  if (!error && data?.locations.length) receive(data.locations.map(toFix));
+  if (!error && data?.locations.length) await receive(data.locations.map(toFix));
 });
