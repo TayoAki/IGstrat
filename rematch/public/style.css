@@ -364,3 +364,4 @@ a.primary { color: var(--onbib); background: var(--bib); }
 .safety dl { display: grid; gap: 12px; margin: 0; }
 .safety dt { color: var(--soft); font-size: 14px; }
 .safety dd { margin: 0; font-weight: 600; font-size: 18px; overflow-wrap: anywhere; }
+.mini.quiet { background: var(--raise, #262a28); color: inherit; }

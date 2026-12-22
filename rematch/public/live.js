@@ -1,18 +1,18 @@
 // What invite and club pages share: staying up to date, knowing who you are, the page's color, and reminders.
-import { api, app, busy, claimHost, coach, field, forget, h, icon, remember, store, swap, toast } from './ui.js';
+import { api, app, busy, claimHost, coach, field, forget, h, icon, pic, remember, store, swap, toast } from './ui.js';
 import { pushState, subscription, turnOn } from './remind.js';
 
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const lines = (area) => area.value.split('\n').map((l) => l.trim()).filter(Boolean);
 export const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-export const COVERS = ['field', 'tug', 'picnic', 'run', 'fitness', 'relay', 'park', 'gym', 'finish', 'crew', 'win'];
+export const COVERS = ['field', 'tug', 'picnic', 'run', 'fitness', 'relay', 'park', 'gym', 'finish', 'crew', 'win', 'xc', 'trail', 'track', 'walk', 'mud', 'tri'];
 const TONES = { bib: 'Yellow', coral: 'Coral', mint: 'Mint', sky: 'Blue', pink: 'Pink' };
-const LOOKS = { field: 'Sack race', tug: 'Tug of war', picnic: 'Picnic', run: 'Running', fitness: 'Fitness race', relay: 'Relay', park: 'Park', gym: 'Gym', finish: 'Finish line', crew: 'Crew', win: 'Winner' };
+const LOOKS = { field: 'Sack race', tug: 'Tug of war', picnic: 'Picnic', run: 'Running', fitness: 'Fitness race', relay: 'Relay', park: 'Park', gym: 'Gym', finish: 'Finish line', crew: 'Crew', win: 'Winner', xc: 'Cross country', trail: 'Trail', track: 'Track', walk: 'Walk or roll', mud: 'Obstacles', tri: 'Bikes' };
 
 export const paint = (tone) => { if (tone && tone !== 'bib') document.body.dataset.tone = tone; else delete document.body.dataset.tone; };
 export const chosen = (form, name) => form.querySelector(`[name=${name}]:checked`)?.value;
 export const coverPicker = (now, onchange) => h('fieldset', { className: 'looks' }, h('legend', {}, 'Cover photo'), COVERS.map((c) => h('label', {},
-  h('img', { src: `/img/${c}.webp`, alt: '', loading: 'lazy' }), h('input', { type: 'radio', name: 'cover', value: c, checked: c === now, 'aria-label': LOOKS[c], onchange }))));
+  h('img', { src: pic(c), alt: '', loading: 'lazy' }), h('input', { type: 'radio', name: 'cover', value: c, checked: c === now, 'aria-label': LOOKS[c], onchange }))));
 export const tonePicker = (now) => h('fieldset', { className: 'dotset' }, h('legend', {}, 'Color'), Object.entries(TONES).map(([t, label]) => h('label', { 'data-tone': t },
   h('input', { type: 'radio', name: 'tone', value: t, checked: t === now, 'aria-label': label, onchange: () => paint(t) }))));
 export const nameField = (input) => field('Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.');

@@ -1,16 +1,17 @@
 // Invites: one link with the plan, RSVPs, a guest list and updates. Field days add teams, games and points.
-import { DAY, Problem, code, hash, local, same, text, token, zone } from './lib.js';
+import { DAY, Problem, code, hash, local, same, text, token, zone, squadsOf } from './lib.js';
+import { RACES, isRace, isRun } from './public/races.js';
 import { SIZES, itemsFor } from './public/checklist.js';
 import { checkSubscription } from './push.js';
 
 // Stands in for the host key when a club has already checked that this person leads it.
 export const LEADER = Symbol('leader');
 const HOUR = 3_600_000, MAX_GUESTS = 400, MAX_POSTS = 300;
-export const COVERS = ['field', 'tug', 'picnic', 'run', 'fitness', 'relay', 'park', 'gym', 'finish', 'crew', 'win'];
-const TONES = ['bib', 'coral', 'mint', 'sky', 'pink'], KINDS = ['field', 'run', 'fitness', 'relay', 'other'];
+export const COVERS = ['field', 'tug', 'picnic', 'run', 'fitness', 'relay', 'park', 'gym', 'finish', 'crew', 'win', 'xc', 'trail', 'track', 'walk', 'mud', 'tri'];
+const TONES = ['bib', 'coral', 'mint', 'sky', 'pink'], KINDS = ['field', ...Object.keys(RACES), 'other'];
 export const TEAMS = ['Red', 'Blue', 'Green', 'Yellow', 'Purple', 'Orange'];
 // So walkers know they won't be alone.
-const RUN_GROUPS = ['Walk', 'Run/walk', 'Easy run', 'Racing it'];
+const RUN_GROUPS = ['Walk', 'Run/walk', 'Easy run', 'Racing it', 'Wheelchair'];
 const awake = (mins) => mins >= 420 && mins < 1320;
 const points = (teams) => (teams > 2 ? [3, 2, 1] : [3, 1]);
 const lines = (v, max, label, n) => {
@@ -40,7 +41,7 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
     CREATE INDEX IF NOT EXISTS events_club ON events(club_id, starts);
   `);
   // Databases made before checklists, safety cards and named plus-ones.
-  for (const [table, column, type] of [['events', 'size', 'TEXT'], ['events', 'todo', "TEXT NOT NULL DEFAULT '[]'"], ['events', 'safety', 'TEXT'], ['guests', 'names', "TEXT NOT NULL DEFAULT '[]'"]]) {
+  for (const [table, column, type] of [['events', 'size', 'TEXT'], ['events', 'todo', "TEXT NOT NULL DEFAULT '[]'"], ['events', 'safety', 'TEXT'], ['events', 'score', 'INTEGER NOT NULL DEFAULT 5'], ['guests', 'names', "TEXT NOT NULL DEFAULT '[]'"]]) {
     if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
   const read = (r) => r && { ...r, todo: JSON.parse(r.todo), safety: r.safety && JSON.parse(r.safety), legs: JSON.parse(r.legs), groups: JSON.parse(r.groups), games: JSON.parse(r.games) };
@@ -66,17 +67,18 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
   // Everyone who is going, as start-list names. A plus-one without a name is "Ben’s guest", and repeats get a number.
   function lineup(e) {
     const used = new Set(), out = [];
-    const add = (name, extra = '') => {
+    const add = (name, squad, extra = '') => {
       let label = name;
       for (let n = 2; used.has(label.toLowerCase()); n++) { const end = extra && n === 2 ? ` (${extra})` : ` ${n}`; label = `${[...name].slice(0, 30 - end.length).join('')}${end}`; }
       used.add(label.toLowerCase());
-      out.push(label);
+      out.push({ name: label, squad });
     };
     const yes = guests(e).filter((g) => g.rsvp === 'yes');
-    for (const g of yes) add(g.name); // first, so nobody loses their own name to a plus-one
+    const team = (g) => (e.kind === 'xc' ? g.pace : null);
+    for (const g of yes) add(g.name, team(g)); // first, so nobody loses their own name to a plus-one
     for (const g of yes) {
       const names = JSON.parse(g.names), who = [...g.name].slice(0, 12).join('');
-      for (let i = 0; i < g.plus; i++) if (names[i]) add(names[i], who); else add(`${[...g.name].slice(0, 20).join('')}’s guest`);
+      for (let i = 0; i < g.plus; i++) if (names[i]) add(names[i], team(g), who); else add(`${[...g.name].slice(0, 20).join('')}’s guest`, team(g));
     }
     return out;
   }
@@ -144,7 +146,7 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
     const club = e.club_id && q('SELECT code, name FROM clubs WHERE id = ?').get(e.club_id);
     return {
       host, code: e.code, kind: e.kind, name: e.name, cover: e.cover, tone: e.tone, starts: e.starts, place: seesPlace ? e.place : '', hidden: !!e.hide, details: e.details, cap: e.cap,
-      groups: e.groups, legs: e.legs, status: e.status, going: heads(e), club: club || null, race: race ? { code: e.race_code, status: race.status } : null,
+      groups: e.groups, score: e.score, legs: e.legs, status: e.status, going: heads(e), club: club || null, race: race ? { code: e.race_code, status: race.status } : null,
       by: list.find((g) => g.host)?.name ?? null,
       guests: list.map((g) => ({ id: g.id, name: g.name, rsvp: g.rsvp, plus: g.plus, names: JSON.parse(g.names), pace: g.pace, team: g.team, here: !!g.here, host: !!g.host })),
       // The safety card has a phone number on it, so only people who are coming see it.
@@ -173,9 +175,9 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
   // Also used by clubs, which make one of these each week.
   function insert(o) {
     const c = code();
-    q(`INSERT INTO events (code, host_hash, club_id, kind, name, cover, tone, starts, tz, place, hide, details, cap, legs, groups, games, teams, safety, created)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(c, o.host_hash, o.club_id ?? null, o.kind, o.name, o.cover, o.tone, o.starts, o.tz, o.place, o.hide, o.details, o.cap,
-      JSON.stringify(o.legs || []), JSON.stringify(o.groups || []), JSON.stringify(o.games || []), o.teams || 0, o.safety ? JSON.stringify(o.safety) : null, now());
+    q(`INSERT INTO events (code, host_hash, club_id, kind, name, cover, tone, starts, tz, place, hide, details, cap, legs, groups, games, teams, safety, score, created)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(c, o.host_hash, o.club_id ?? null, o.kind, o.name, o.cover, o.tone, o.starts, o.tz, o.place, o.hide, o.details, o.cap,
+      JSON.stringify(o.legs || []), JSON.stringify(o.groups || []), JSON.stringify(o.games || []), o.teams || 0, o.safety ? JSON.stringify(o.safety) : null, o.score ?? 5, now());
     return find(c);
   }
   function addGuest(e, { name, keys, rsvp, plus = 0, names = '[]', pace = null, host = 0, member = null }) {
@@ -192,7 +194,7 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
     const hostKey = token(), key = token();
     db.exec('BEGIN');
     try {
-      const e = insert({ ...o, host_hash: hash(hostKey), kind: b.kind, tz, teams, legs, groups: b.kind === 'run' ? RUN_GROUPS : [], games: b.kind === 'field' ? gameList(b.games) : [] });
+      const e = insert({ ...o, host_hash: hash(hostKey), kind: b.kind, tz, teams, legs, groups: b.kind === 'xc' ? squadsOf(b).squads : isRun(b.kind) ? RUN_GROUPS : [], score: squadsOf(b).score, games: b.kind === 'field' ? gameList(b.games) : [] });
       const id = addGuest(e, { name: who, keys: hash(key), rsvp: 'yes', host: 1 });
       db.exec('COMMIT');
       return { code: e.code, hostKey, me: { id, key } };
@@ -289,6 +291,11 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
       // Never give away a hidden address in a post everyone can read.
       if (o.place !== e.place && o.place) said.push(o.hide ? 'The place changed. Open the invite to see it' : `New place: ${o.place}`);
       q('UPDATE events SET name = ?, starts = ?, cap = ?, place = ?, details = ?, hide = ?, cover = ?, tone = ? WHERE id = ?').run(o.name, o.starts, o.cap, o.place, o.details, o.hide, o.cover, o.tone, e.id);
+      if (e.kind === 'xc' && !e.race_code && b.squads) {
+        const { squads, score } = squadsOf(b);
+        q('UPDATE events SET groups = ?, score = ? WHERE id = ?').run(JSON.stringify(squads), score, e.id);
+        for (const g of guests(e)) if (g.pace && !squads.includes(g.pace)) q('UPDATE guests SET pace = NULL WHERE id = ?').run(g.id);
+      }
       if (said.length) {
         const body = `${said.join('. ')}.`;
         q('INSERT INTO posts (event_id, body, loud, at) VALUES (?,?,1,?)').run(e.id, body, now());
@@ -341,9 +348,9 @@ export function makeEvents({ db, q, limit, now, push, races, maxRacers, site }) 
     // Everyone who is going lands on the start list, ready to pick up their own name.
     race(e, b, req) {
       needHost(e, req);
-      if (['field', 'other'].includes(e.kind) || e.status === 'cancelled') throw new Problem(409, 'This event has no race.');
+      if (!isRace(e.kind) || e.status === 'cancelled') throw new Problem(409, 'This event has no race.');
       if (e.race_code && q('SELECT 1 FROM races WHERE code = ?').get(e.race_code)) return { code: e.race_code };
-      const r = races.open({ name: e.name, type: e.kind, details: e.details.slice(0, 300), place: e.hide ? '' : e.place.slice(0, 100), legs: e.legs, starts: e.starts > now() - DAY ? e.starts : null, racing: false, device: b.device }, e.kind === 'relay' ? [] : lineup(e), req);
+      const r = races.open({ name: e.name, type: e.kind, details: e.details.slice(0, 300), place: e.hide ? '' : e.place.slice(0, 100), legs: e.legs, ...(e.kind === 'xc' && { squads: e.groups, score: e.score }), starts: e.starts > now() - DAY ? e.starts : null, racing: false, device: b.device }, e.kind === 'relay' ? [] : lineup(e), req);
       q('UPDATE events SET race_code = ? WHERE id = ?').run(r.code, e.id);
       blast(e, 'The start line is open', `Open ${e.name} and head to the start.`, b.id);
       return { code: r.code, hostKey: r.hostKey };

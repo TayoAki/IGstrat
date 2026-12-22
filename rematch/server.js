@@ -4,9 +4,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DAY, Problem, code, esc, hash, same, text, token } from './lib.js';
+import { DAY, Problem, code, esc, hash, same, text, token, squadsOf } from './lib.js';
 import { makeBoards } from './boards.js';
 import { makeClubs } from './clubs.js';
+import { RACES } from './public/races.js';
 import { COVERS, makeEvents, when } from './events.js';
 import { makePush } from './push.js';
 import { makeStreaks } from './streaks.js';
@@ -15,7 +16,7 @@ const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const COUNTDOWN_MS = 10_000;
 export const MAX_ENTRIES = 200;
 const MAX_LEGS = 24;
-const TYPES = ['run', 'relay', 'fitness', 'custom'];
+const TYPES = [...Object.keys(RACES), 'custom'];
 
 export function createApp({ file = ':memory:', adminKey = '', trustProxy = false, now = Date.now, contact = 'https://localhost', fetch = globalThis.fetch } = {}) {
   const db = new DatabaseSync(file);
@@ -36,10 +37,10 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     CREATE INDEX IF NOT EXISTS races_host ON races(host_device);
   `);
   const q = (sql) => db.prepare(sql);
-  // Databases made before station races existed.
-  for (const [table, column] of [['races', 'legs'], ['entries', 'splits']]) {
+  // Databases made before station races and team scores existed.
+  for (const [table, column, type] of [['races', 'legs', "TEXT NOT NULL DEFAULT '[]'"], ['entries', 'splits', "TEXT NOT NULL DEFAULT '[]'"], ['races', 'squads', "TEXT NOT NULL DEFAULT '[]'"], ['races', 'score', 'INTEGER NOT NULL DEFAULT 5'], ['entries', 'squad', 'TEXT']]) {
     if (!q(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) {
-      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT NOT NULL DEFAULT '[]'`);
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     }
   }
 
@@ -99,13 +100,16 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     return { id: Number(r.lastInsertRowid), key };
   }
 
+  // Puts a new racer on a team, if the race has that team.
+  const onSquad = (race, made, squad) => { if (squad && JSON.parse(race.squads).includes(squad)) q('UPDATE entries SET squad = ? WHERE id = ?').run(squad, made.id); return made; };
+
   function view(race, req) {
-    const entries = q('SELECT id, bib, name, finish_ms, splits, dnf FROM entries WHERE race_id = ? ORDER BY bib').all(race.id);
+    const entries = q('SELECT id, bib, name, squad, finish_ms, splits, dnf FROM entries WHERE race_id = ? ORDER BY bib').all(race.id);
     return {
       now: now(), host: isHost(race, req), code: race.code, name: race.name, type: race.type,
-      legs: JSON.parse(race.legs), details: race.details, place: race.place, starts: race.starts, status: race.status,
+      legs: JSON.parse(race.legs), squads: JSON.parse(race.squads), score: race.score, details: race.details, place: race.place, starts: race.starts, status: race.status,
       startAt: race.start_at, next: race.next_code, invite: q('SELECT code FROM events WHERE race_code = ?').get(race.code)?.code ?? null,
-      entries: entries.map((e) => ({ id: e.id, bib: e.bib, name: e.name, ms: e.finish_ms, splits: JSON.parse(e.splits), dnf: !!e.dnf })),
+      entries: entries.map((e) => ({ id: e.id, bib: e.bib, name: e.name, squad: e.squad, ms: e.finish_ms, splits: JSON.parse(e.splits), dnf: !!e.dnf })),
     };
   }
 
@@ -123,6 +127,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     if (starts !== null && !(starts > now() - DAY && starts < now() + 730 * DAY)) {
       throw new Problem(400, 'Pick a date in the next two years.');
     }
+    const { squads, score } = squadsOf(b.type === 'xc' ? b : {});
     let parent = null;
     if (b.parent) {
       parent = find(b.parent);
@@ -132,10 +137,10 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     const c = code(), hostKey = token();
     db.exec('BEGIN');
     try {
-      q(`INSERT INTO races (code, host_hash, host_device, name, type, details, place, starts, legs, parent, created)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-        .run(c, hash(hostKey), device, name, b.type, details, place, starts, JSON.stringify(legs), parent?.code ?? null, now());
-      const entry = b.racing === false ? null : addEntry(find(c), hostName, device);
+      q(`INSERT INTO races (code, host_hash, host_device, name, type, details, place, starts, legs, squads, score, parent, created)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(c, hash(hostKey), device, name, b.type, details, place, starts, JSON.stringify(legs), JSON.stringify(squads), score, parent?.code ?? null, now());
+      const entry = b.racing === false ? null : onSquad(find(c), addEntry(find(c), hostName, device), b.squad);
       if (parent) q('UPDATE races SET next_code = ? WHERE id = ?').run(c, parent.id);
       db.exec('COMMIT');
       return { code: c, hostKey, entry };
@@ -159,12 +164,18 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     join(race, b, req) {
       limit(req, 'join', 400, 600_000);
       if (race.status === 'done') throw new Problem(409, 'This race is over.');
-      return addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), b.claim === true);
+      return onSquad(race, addEntry(race, text(b.name, 30, 'your name'), text(b.device, 40, 'a device id'), b.claim === true), b.squad);
     },
     add(race, b, req) {
       needHost(race, req);
       if (race.status === 'done') throw new Problem(409, 'This race is over.');
-      return addEntry(race, text(b.name, 30, 'a name'), null);
+      return onSquad(race, addEntry(race, text(b.name, 30, 'a name'), null), b.squad);
+    },
+    squad(race, b, req) {
+      const e = entryOf(race, b.id);
+      if (!owns(e, b.key) || race.status === 'done') needHost(race, req);
+      if (b.squad !== null && !JSON.parse(race.squads).includes(b.squad)) throw new Problem(400, 'Pick a team from the list.');
+      q('UPDATE entries SET squad = ? WHERE id = ?').run(b.squad, e.id);
     },
     start(race, b, req) {
       needHost(race, req);
@@ -251,15 +262,19 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const races = {
     open(b, names, req) {
       const made = createRace(b, req), race = find(made.code);
-      for (const name of names) addEntry(race, name, null);
+      for (const { name, squad } of names) onSquad(race, addEntry(race, name, null), squad);
       return made;
     },
     // Late answers still reach the start list, until the race starts. Names someone already picked up stay.
     sync(c, before, after) {
-      const race = q("SELECT * FROM races WHERE code = ? AND status = 'open'").get(c), same = (a, b) => a.toLowerCase() === b.toLowerCase();
+      const race = q("SELECT * FROM races WHERE code = ? AND status = 'open'").get(c), same = (a, b) => a.name.toLowerCase() === b.name.toLowerCase();
       if (!race) return;
-      for (const name of before) if (!after.some((x) => same(x, name))) q('DELETE FROM entries WHERE race_id = ? AND lower(name) = lower(?) AND key_hash IS NULL').run(race.id, name);
-      for (const name of after) if (!before.some((x) => same(x, name)) && !q('SELECT 1 FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, name)) addEntry(race, name, null);
+      for (const g of before) if (!after.some((x) => same(x, g))) q('DELETE FROM entries WHERE race_id = ? AND lower(name) = lower(?) AND key_hash IS NULL').run(race.id, g.name);
+      for (const g of after) {
+        const was = before.find((x) => same(x, g)), known = q('SELECT id FROM entries WHERE race_id = ? AND lower(name) = lower(?)').get(race.id, g.name);
+        if (!was && !known) onSquad(race, addEntry(race, g.name, null), g.squad);
+        else if (known && was && was.squad !== g.squad) q('UPDATE entries SET squad = ? WHERE id = ?').run(JSON.parse(race.squads).includes(g.squad) ? g.squad : null, known.id);
+      }
     },
     // Hands a guest their own racer, so their phone can time them.
     claim(c, name, device) {
@@ -271,7 +286,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...['run', 'fitness', 'relay', 'park', 'gym', 'finish', 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'win', 'crew', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win', 'field', 'tug', 'picnic'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'checklist.js', 'event.js', 'club.js', 'live.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].map((n) => `img/${n}.webp`), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   const html = files.get('/index.html').body.toString();
@@ -280,7 +295,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }],
   });
   const page = (title, description, image = 'crew', app = '') => html.replaceAll('{{title}}', () => esc(title)).replaceAll('{{description}}', () => esc(description))
-    .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg`).replace('/app.webmanifest', `${app}/app.webmanifest`);
+    .replaceAll('{{image}}', `${contact}/img/og-${image}.jpg?v=2`).replace('/app.webmanifest', `${app}/app.webmanifest`);
 
   async function body(req) {
     let s = '';

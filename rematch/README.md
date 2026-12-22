@@ -6,6 +6,7 @@ Five things, with no accounts, no app download and no npm packages:
 - **Daily challenge:** one permanent link and QR code for a gym or group. A new challenge appears each day from a built-in list (`challenges.js`), or the coach writes their own. Members post a score. There is a TV screen at `/b/<code>/tv`.
 - **Group streak:** 75 days, 30 days or your own. Everyone ticks the same daily list, sees each other's streak, and can nudge whoever is behind. Coach Rewind sends push reminders.
 - **Invites:** one link with a cover photo, Going / Maybe / Can't go, plus-ones, a guest list, chat, calendar file and messages from the host. The address can stay hidden until someone answers. A 5K, relay or fitness race invite opens as a timed race on the day, with everyone who is going on the start list. A **field day** adds teams, games and points.
+- **Race types:** 5K, cross country, trail, track mile, walk or roll, obstacle, triathlon, fitness race, relay, or your own (`public/races.js`). Cross country has team scores: the first five on each team count by default, the next two push others back, and the lowest total wins.
 - **For hosts:** a private checklist that grows with the size of the event and reminds the host when something is due, a safety card for guests (address, AED, who to call), and named plus-ones who get their own place on the start list.
 - **Run club:** one permanent link. Each week's run is made automatically as an invite. Members check in, earn badges at 1, 5, 10, 25, 50, 100 and 200 runs, and leaders can message everyone or a group, give awards, add co-leaders and skip a week. Free in beta, up to 500 members (`MAX_MEMBERS` in `clubs.js`, which is where a paid limit would go).
 
@@ -73,4 +74,4 @@ A person is counted by browser, so someone who switches phones or clears their d
 
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
 
-Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach Rewind pictures in `public/img` are AI-generated; the people in them are not real.
+Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach Rewind pictures in `public/img` are AI-generated; the people in them are not real. When a photo changes, raise the `?v=` number in `ui.js` (`pic`) and `server.js` (link previews), because phones keep photos for a week.

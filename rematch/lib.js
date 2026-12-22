@@ -19,6 +19,15 @@ export function text(value, max, label, required = true) {
   return v;
 }
 
+// Cross country teams for a race: their names, and how many runners score.
+export function squadsOf(b) {
+  const all = (Array.isArray(b.squads) ? b.squads : []).map((s) => text(s, 30, 'each team name', false)).filter(Boolean);
+  const squads = all.filter((s, i) => all.findIndex((x) => x.toLowerCase() === s.toLowerCase()) === i), score = b.score == null ? 5 : Number(b.score);
+  if (squads.length > 20) throw new Problem(400, 'Keep it to 20 teams or fewer.');
+  if (!Number.isInteger(score) || score < 2 || score > 7) throw new Problem(400, 'Between 2 and 7 runners can score for a team.');
+  return { squads, score };
+}
+
 // ---------- Days and time zones ----------
 export const isDay = (d) => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
 const clocks = new Map();

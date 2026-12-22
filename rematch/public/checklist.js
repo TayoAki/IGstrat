@@ -1,5 +1,7 @@
+import { isRace } from './races.js';
+
 // The host's checklist. Used by the page and by the server, which reminds the host when something is due.
-// Each row: id, smallest size that needs it (1 friends, 2 community, 3 public), days before, what, why, and "race" if only for races.
+// Each row: id, smallest size that needs it (1 friends, 2 community, 3 public), days before, what, why, then who it is for: "race", "fun" (not a race) or a list of race types.
 export const SIZES = {
   friends: { level: 1, label: 'Friends', note: 'People you know, up to about 25' },
   community: { level: 2, label: 'Club, school or work', note: 'About 25 to 150, no closed roads', lead: 60, warn: 'Permits and insurance often take 2 months or more. Check the park’s deadline first.' },
@@ -23,6 +25,12 @@ const ALL = [
   ['roles', 2, 7, 'Send helpers their jobs', 'Where, when, what to do, who to call and when they can leave.'],
   ['walk', 1, 5, 'Walk the course', 'Look for holes, mud, blind corners and wrong turns. Measure it too.', 'race'],
   ['look', 1, 5, 'Look over the ground', 'Clear away sticks, glass and holes where people will run.', 'fun'],
+  ['guard', 1, 21, 'Book a lifeguard, or skip the swim', 'Open water needs lifeguards, a boat and a water check. A pool or a run-bike-run is far easier.', ['tri']],
+  ['bikes', 1, 14, 'Keep bikes away from traffic and runners', 'A closed loop or a quiet path. Everyone wears a helmet.', ['tri']],
+  ['walls', 1, 7, 'Test every obstacle', 'Soft landings, no sharp edges, and a way around each one.', ['mud']],
+  ['flags', 1, 2, 'Mark every turn', 'Flags, cones or chalk. In cross country, red means turn left, yellow means turn right and blue means straight on.', ['xc', 'trail']],
+  ['signal', 1, 2, 'Plan for no phone signal', 'Leave the route with someone at home, and agree when to call for help.', ['trail']],
+  ['smooth', 1, 5, 'Check the route is step-free', 'Curbs, gravel, steep hills, gates, and an accessible toilet and parking.', ['walk']],
   ['card', 1, 3, 'Fill in the safety card', 'Exact address, nearest AED, and who’s in charge.'],
   ['map', 1, 3, 'Tell people the way', 'Message the turns or a photo of the map.', 'race'],
   ['weather', 1, 1, 'Check the weather', 'Thunder, ice or dangerous heat? Move the date. Everyone gets a message.'],
@@ -31,6 +39,5 @@ const ALL = [
   ['sweep', 1, 0, 'Pick someone to go last', 'Nobody gets left out there.', 'race'],
   ['count', 1, 0, 'Count people out and back', 'Don’t pack up until the numbers match.'],
 ];
-const RACES = ['run', 'fitness', 'relay'];
-export const itemsFor = (kind, size) => ALL.filter(([, level, , , , only]) => level <= (SIZES[size]?.level ?? 0) && (!only || (only === 'race') === RACES.includes(kind)))
+export const itemsFor = (kind, size) => ALL.filter(([, level, , , , only]) => level <= (SIZES[size]?.level ?? 0) && (!only || (Array.isArray(only) ? only.includes(kind) : (only === 'race') === isRace(kind))))
   .map(([id, , days, title, why]) => ({ id, days, title, why }));

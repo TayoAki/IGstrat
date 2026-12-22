@@ -1,5 +1,6 @@
 import { qrcode } from './qrcode.js';
 import { ICONS } from './icons.js';
+import { distance } from './races.js';
 
 export const app = document.getElementById('app');
 export const store = {
@@ -100,7 +101,9 @@ export function qr(url, label) {
   return h('img', { className: 'qr', src: code.createDataURL(8, 16), alt: label });
 }
 // ---------- Building blocks ----------
-export const photo = (name) => h('img', { className: 'photo', src: `/img/${name}.webp`, alt: '' });
+// Change the number when the photos change: phones keep them for a week.
+export const pic = (name) => `/img/${name}.webp?v=2`;
+export const photo = (name) => h('img', { className: 'photo', src: pic(name), alt: '' });
 export function hero(image, { top, title, sub, back = '/' }, ...kids) {
   return h('header', { className: 'hero' }, photo(image),
     h('div', { className: 'herotop' }, back && h('a', { className: 'round', href: back, 'aria-label': 'Back', onclick: link(back) }, icon('arrow-left')), top && h('p', {}, top)),
@@ -115,7 +118,7 @@ export function avatar(name) {
 export const bib = (n, name) => h('i', { className: name ? 'bib big' : 'bib', 'aria-label': `Bib ${n}` }, h('b', {}, n), name && h('span', {}, name));
 
 // The right photo for a station or challenge, from the words in it.
-const SCENES = [[/sled pull|rope/i, 'pull'], [/sled/i, 'fitness'], [/ski/i, 'ski'], [/wall ball/i, 'gym'], [/burpee|jump/i, 'burpee'], [/carry|kettlebell/i, 'carry'], [/lunge|squat|sandbag/i, 'lunge'], [/\brow/i, 'row'], [/\brun/i, 'run']];
+const SCENES = [[/bike|swim/i, 'tri'], [/mud|climb|crawl|crab|monkey|obstacle|bucket/i, 'mud'], [/sled pull|rope/i, 'pull'], [/sled/i, 'fitness'], [/ski/i, 'ski'], [/wall ball/i, 'gym'], [/burpee|jump/i, 'burpee'], [/carry|kettlebell/i, 'carry'], [/lunge|squat|sandbag/i, 'lunge'], [/\brow/i, 'row'], [/\brun/i, 'run']];
 export const scene = (words, other) => SCENES.find(([test]) => test.test(words))?.[1] || other;
 
 // ---------- Sound and vibration. Browsers only allow sound after a tap. ----------
@@ -207,6 +210,12 @@ export const countdown = (ms) => {
 const WEEKDAY = /^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day(?= )/;
 // Still the name we suggested, whatever day it says.
 export const sameName = (a, b) => a.replace(WEEKDAY, '') === b.replace(WEEKDAY, '');
+// Cross country teams: who can be on one, and how many runners count.
+export function squadFields(names = [], score = 5) {
+  const area = h('textarea', { rows: 3, value: names.join('\n'), placeholder: 'Eastside\nRiver High' }), count = h('select', {}, [2, 3, 4, 5, 6, 7].map((n) => h('option', { value: n, selected: n === score }, `First ${n} on each team`)));
+  return { els: [field('Teams, one per line', area, 'Leave it empty to race as individuals. You can add teams later.'), field('Who scores', count, 'Places are points and the lowest total wins. High school and college races use 5.')],
+    get: () => ({ squads: area.value.split('\n').map((l) => l.trim()).filter(Boolean), score: Number(count.value) }) };
+}
 // Date and time as two slim boxes. A name like "Saturday 5K" follows the day you pick.
 export function whenField(ms, { required = false, name } = {}) {
   const [day, hour] = localInput(ms).split('T'), today = localInput(Date.now()).slice(0, 10);
@@ -217,12 +226,10 @@ export function whenField(ms, { required = false, name } = {}) {
   return { el: h('fieldset', { className: 'when' }, h('legend', {}, 'When'), date, time), sync, get: () => (date.value ? +new Date(`${date.value}T${time.value || '09:00'}`) : null) };
 }
 
-// Pace, when the race says how far it is. Two different distances in the text means we don't know, so say nothing.
-const far = (text) => { const m = text.match(/(\d+(?:\.\d+)?)\s*(km|k|miles?|mi)\b/i); return m && Number(m[1]) * (/^m/i.test(m[2]) ? 1.609344 : 1); };
+// Pace, when the race says how far it is.
 export function pace(race, ms) {
-  if (race.type !== 'run' || ms == null) return null;
-  const a = far(race.name), b = far(race.details), km = a || b;
-  if (!km || (a && b && Math.abs(a - b) > 0.15)) return null;
+  const km = ms != null && distance(race);
+  if (!km) return null;
   const miles = /^en-(US|GB)|^en$/.test(navigator.language), unit = miles ? 'mi' : 'km';
   return `${clock(ms / (miles ? km / 1.609344 : km))} /${unit}`;
 }

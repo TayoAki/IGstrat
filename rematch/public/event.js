@@ -1,8 +1,9 @@
 import { SIZES } from './checklist.js';
-import { COURSES } from './courses.js';
+import { COURSES, coursesFor } from './courses.js';
+import { RACES, isRace } from './races.js';
 import { chosen, coverPicker, lines, livePage, nameField, openOnInvalid, paint, plural, tonePicker, tz } from './live.js';
 import {
-  action, api, ask, avatar, busy, closeSheets, copy, countdown, device, field, go, h, hero, icon, link as to, moment, ordinal, qr, sameName, shareLink, sheet, store, swap, tabs, toast, when, whenField,
+  action, api, ask, avatar, busy, closeSheets, copy, countdown, device, field, go, h, hero, icon, link as to, moment, ordinal, qr, sameName, shareLink, sheet, squadFields, store, swap, tabs, toast, when, whenField,
 } from './ui.js';
 
 const GAMES = [
@@ -10,12 +11,12 @@ const GAMES = [
   ['Egg and spoon', 'Drop it and go back to the start.'], ['Water balloon toss', 'Step back after each catch. Last dry pair wins.'], ['Relay race', 'Four runners a team.'],
 ];
 const TYPES = {
-  run: { label: '5K run', name: 'Saturday 5K', cover: 'run', details: '5 km (3.1 miles). Walk it, jog it or race it.' },
+  ...Object.fromEntries(Object.entries(RACES).map(([k, r]) => [k, { ...r, cover: k }])),
   field: { label: 'Field day', name: 'Field day', cover: 'field', details: 'Teams, silly games and snacks. Wear shoes you can run in.' },
-  fitness: { label: 'Fitness race', name: 'Fitness race', cover: 'fitness', details: 'Runs and stations. Scale anything you like.' },
-  relay: { label: 'Relay', name: 'Park relay', cover: 'relay', details: '4 x 1 km. Bring a team or find one there.' },
   other: { label: 'Anything', name: 'Hangout', cover: 'picnic', details: '' },
 };
+const ORDER = ['run', 'xc', 'trail', 'track', 'walk', 'field', 'mud', 'tri', 'fitness', 'relay', 'other'];
+const groupAsk = (kind) => (kind === 'xc' ? 'Which team?' : 'How are you doing it?');
 const ANSWERS = { yes: ['🎉', 'Going'], maybe: ['🤔', 'Maybe'], no: ['😢', 'Can’t go'] };
 const writeGames = (list) => list.map(([n, how]) => (how ? `${n}: ${how}` : n)).join('\n');
 const readGames = (area) => lines(area).map((l) => { const i = l.indexOf(':'); return i < 0 ? { name: l } : { name: l.slice(0, i).trim(), how: l.slice(i + 1).trim() }; });
@@ -24,11 +25,12 @@ const readGames = (area) => lines(area).map((l) => { const i = l.indexOf(':'); r
 function planFields(e, onCover) {
   const name = h('input', { required: true, maxLength: 60, value: e.name, autocomplete: 'off' }), starts = whenField(e.starts, { required: true, name });
   const place = h('input', { maxLength: 120, value: e.place, placeholder: 'Riverside Park, main gate', autocomplete: 'off' }), details = h('textarea', { maxLength: 600, rows: 3, value: e.details });
-  const cap = h('input', { type: 'number', inputMode: 'numeric', min: 2, max: 500, value: e.cap ?? '', placeholder: 'No limit' }), hide = h('input', { type: 'checkbox', checked: !!e.hidden });
+  const cap = h('input', { type: 'number', inputMode: 'numeric', min: 2, max: 200, value: e.cap ?? '', placeholder: 'No limit' }), hide = h('input', { type: 'checkbox', checked: !!e.hidden });
+  const squads = squadFields(e.groups, e.score);
   return {
-    name, details, sync: starts.sync, main: [field('What’s it called?', name), starts.el, field('Where', place)],
+    name, details, sync: starts.sync, main: [field('What’s it called?', name), starts.el, field('Where', place), ...(e.kind === 'xc' && !e.race ? squads.els : [])],
     more: [field('Details', details), field('Most people who can come', cap), h('label', { className: 'check' }, hide, h('span', {}, 'Hide the address', h('small', {}, 'Only people who say Going or Maybe see it.'))), coverPicker(e.cover, onCover), tonePicker(e.tone)],
-    read: (form) => ({ name: name.value, starts: starts.get(), place: place.value, details: details.value, cap: cap.value === '' ? null : Number(cap.value), hide: hide.checked, cover: chosen(form, 'cover'), tone: chosen(form, 'tone') }),
+    read: (form) => ({ ...(e.kind === 'xc' && !e.race && squads.get()), name: name.value, starts: starts.get(), place: place.value, details: details.value, cap: cap.value === '' ? null : Number(cap.value), hide: hide.checked, cover: chosen(form, 'cover'), tone: chosen(form, 'tone') }),
   };
 }
 
@@ -41,25 +43,27 @@ export function planPage() {
   const f = planFields({ ...TYPES[type], starts: +sat, place: '', tone: 'bib' }, () => draw());
   const who = h('input', { required: true, maxLength: 30, value: store.get('name') || '', autocomplete: 'nickname' });
   const teams = h('select', {}, [2, 3, 4, 5, 6].map((n) => h('option', { value: n }, `${n} teams`)));
-  const games = h('textarea', { rows: 8, value: writeGames(GAMES) }), length = h('select', {}, Object.entries(COURSES).map(([k, c]) => h('option', { value: k }, c.label)));
-  const fieldDay = h('div', { className: 'stack' }, field('Teams', teams, 'You shuffle people into teams on the day.')), gamesField = field('Games, one per line', games, 'Add how to play after a colon.'), course = field('The course', length);
+  const games = h('textarea', { rows: 8, value: writeGames(GAMES) }), length = h('select', {}), squads = squadFields();
+  const fieldDay = h('div', { className: 'stack' }, field('Teams', teams, 'You shuffle people into teams on the day.')), gamesField = field('Games, one per line', games, 'Add how to play after a colon.'), course = field('The course', length), squadBox = h('div', { className: 'stack' }, ...squads.els);
   const pick = (k) => {
     for (const [input, prop] of [[f.name, 'name'], [f.details, 'details']]) if (sameName(input.value, TYPES[type][prop])) input.value = TYPES[k][prop];
     if (chosen(form, 'cover') === TYPES[type].cover) form.querySelector(`[name=cover][value=${TYPES[k].cover}]`).checked = true;
     type = k;
     f.sync();
     fieldDay.hidden = gamesField.hidden = k !== 'field';
-    course.hidden = k !== 'fitness';
+    length.replaceChildren(...coursesFor(k).map(([id, c]) => h('option', { value: id }, c.label)));
+    course.hidden = !length.options.length;
+    squadBox.hidden = k !== 'xc';
     draw();
   };
   const form = openOnInvalid(h('form', { className: 'stack', onsubmit: busy(async () => {
-    const res = await api('/events', { body: { ...f.read(form), kind: type, hostName: who.value, tz: tz(), teams: Number(teams.value), games: type === 'field' ? readGames(games) : [], legs: type === 'fitness' ? COURSES[length.value].legs : [] } });
+    const res = await api('/events', { body: { ...f.read(form), kind: type, hostName: who.value, tz: tz(), teams: Number(teams.value), games: type === 'field' ? readGames(games) : [], legs: COURSES[length.value]?.legs ?? [], ...(type === 'xc' && squads.get()) } });
     store.set('name', who.value.trim());
     store.set(`event:${res.code}`, { hostKey: res.hostKey, me: res.me });
     go(`/e/${res.code}`);
   }) },
-  h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you planning?'), Object.entries(TYPES).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === type, onchange: () => pick(k) }), h('span', {}, t.label)))),
-  ...f.main, nameField(who), fieldDay, course,
+  h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you planning?'), ORDER.map((k) => [k, TYPES[k]]).map(([k, t]) => h('label', {}, h('input', { type: 'radio', name: 'kind', value: k, checked: k === type, onchange: () => pick(k) }), h('span', {}, t.label)))),
+  ...f.main, nameField(who), fieldDay, course, squadBox,
   h('details', { className: 'more' }, h('summary', {}, icon('settings-2'), h('span', {}, 'Make it yours', h('small', {}, 'Photo, color, details, games and limits'))), h('div', { className: 'stack' }, gamesField, ...f.more)),
   h('button', { className: 'primary' }, 'Make the invite'), h('p', { className: 'fine' }, 'Check your park’s rules before you invite a crowd. Everyone takes part at their own risk.')));
   pick(type);
@@ -94,7 +98,7 @@ export function eventPage(code, missing) {
       closeSheets();
       if (answer === 'yes') toast('You’re in. See you there!');
     };
-    sheet(answer === 'yes' ? 'You’re going!' : answer === 'maybe' ? 'Maybe is fine' : 'Next time', h('form', { className: 'stack', onsubmit: busy(() => send(false)) }, nameField(input), pace && field('Your pace', pace), h('button', { className: 'primary' }, 'Send my answer')));
+    sheet(answer === 'yes' ? 'You’re going!' : answer === 'maybe' ? 'Maybe is fine' : 'Next time', h('form', { className: 'stack', onsubmit: busy(() => send(false)) }, nameField(input), pace && field(groupAsk(ev().kind), pace), h('button', { className: 'primary' }, 'Send my answer')));
   }
   const setGuests = (n) => busy(() => act('rsvp', { rsvp: 'yes', plus: n, pace: ev().me.pace }));
 
@@ -218,14 +222,14 @@ export function eventPage(code, missing) {
     const me = e.me, off = e.status === 'cancelled', yes = e.guests.filter((g) => g.rsvp === 'yes'), maybe = e.guests.filter((g) => g.rsvp === 'maybe').length, day = Date.now() > e.starts - 2 * 3_600_000 && !over();
     // Everyone else sees who won once, when they next look.
     if (e.status === 'done' && me && !e.host && !it.saved().cheered && !document.querySelector('dialog')) queueMicrotask(celebrate);
-    const race = ['run', 'fitness', 'relay'].includes(e.kind) && !off;
+    const race = isRace(e.kind) && !off;
     return [
       hero(e.cover, { title: e.name, top: e.club ? e.club.name : TYPES[e.kind].label, back: e.club ? `/c/${e.club.code}` : '/' }, h('p', { className: 'chip' }, off ? 'Cancelled' : over() ? 'That was fun' : countdown(e.starts))),
       h('div', { className: 'facts' }, h('p', {}, icon('calendar'), when(e.starts)),
         e.place ? h('a', { href: `https://maps.google.com/?q=${encodeURIComponent(e.place)}`, target: '_blank', rel: 'noopener' }, icon('map-pin'), e.place) : e.hidden && h('p', {}, icon('map-pin'), 'RSVP to see the address'), e.by && h('p', {}, icon('users'), `Hosted by ${e.by}`)),
       !off && !over() && h('section', {}, h('div', { className: 'rsvp', role: 'group', 'aria-label': 'Are you going?' }, Object.entries(ANSWERS).map(([k, [face, label]]) => h('button', { 'aria-pressed': String(me?.rsvp === k), onclick: rsvp(k) }, h('i', { 'aria-hidden': 'true' }, face), label))),
         e.cap && h('p', { className: 'fine' }, e.going >= e.cap ? 'It’s full. “Maybe” tells the host you’re keen.' : `${plural(e.cap - e.going, 'spot')} left`),
-        me?.rsvp === 'yes' && h('ul', { className: 'rows' }, e.groups.length > 0 && h('li', {}, h('span', {}, 'How are you doing it?'), h('select', { 'aria-label': 'How are you doing it?', style: 'width:160px', onchange: async (x) => { try { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: x.target.value }); } catch (err) { toast(err.message); it.redraw(); } } }, h('option', { value: '' }, 'Not sure yet'), e.groups.map((g) => h('option', { value: g, selected: g === me.pace }, g)))), h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus'))),
+        me?.rsvp === 'yes' && h('ul', { className: 'rows' }, e.groups.length > 0 && h('li', {}, h('span', {}, groupAsk(e.kind)), h('select', { 'aria-label': groupAsk(e.kind), style: 'width:160px', onchange: async (x) => { try { await act('rsvp', { rsvp: 'yes', plus: me.plus, pace: x.target.value }); } catch (err) { toast(err.message); it.redraw(); } } }, h('option', { value: '' }, 'Not sure yet'), e.groups.map((g) => h('option', { value: g, selected: g === me.pace }, g)))), h('li', {}, h('span', {}, 'Bringing anyone?'), h('button', { className: 'round', 'aria-label': 'One fewer', disabled: me.plus < 1, onclick: setGuests(me.plus - 1) }, '−'), h('b', {}, me.plus), h('button', { className: 'round', 'aria-label': 'One more', disabled: me.plus > 4, onclick: setGuests(me.plus + 1) }, icon('plus'))),
           me.plus > 0 && h('li', {}, h('button', { className: 'add', onclick: namesSheet }, icon('pencil'), me.names.filter(Boolean).join(', ') || 'Add their names'))),
         me && me.rsvp !== 'no' && h('a', { className: 'button', href: `${it.path}/event.ics` }, icon('calendar'), 'Add to my calendar')),
       me?.rsvp === 'yes' && day && !off && h('button', { className: me.here ? '' : 'primary', onclick: busy(async () => { await act('here', { on: !me.here }); if (!me.here) toast('Checked in. Have fun!'); }) }, icon('check'), me.here ? 'You’re checked in' : 'I’m here'),

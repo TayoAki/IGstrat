@@ -1,20 +1,16 @@
 import {
   action, api, app, ask, beep, bib, busy, buzz, claimHost, clock, closeSheets, coach, copy, countdown, device, field, forget, go, h, hero, icon, link as to, moment,
-  ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when, whenField, pace, sameName,
+  ordinal, part, photo, qr, recent, remember, scene, shareLink, sheet, soundReady, stats, store, swap, tabs, toast, when, whenField, pace, pic, sameName, squadFields,
 } from './ui.js';
 import { boardPage, createBoardPage, show } from './board.js';
 import { createStreakPage, streakPage } from './streak.js';
 import { clubPage, createClubPage } from './club.js';
 import { eventPage, planPage } from './event.js';
 
-import { COURSES } from './courses.js';
+import { COURSES, coursesFor } from './courses.js';
+import { RACES, teamScores } from './races.js';
 
-const TYPES = {
-  run: { label: '5K run', note: 'Just run', name: 'Saturday 5K', details: '5 km. Two laps of the park.' },
-  relay: { label: 'Relay', note: 'Teams, one link', name: 'Park relay', details: '4 x 1 km. One entry per team. Tap finish when your last runner is in.' },
-  fitness: { label: 'Fitness race', note: 'Runs and stations', name: 'Fitness race', details: 'Agree on weights everyone can handle before you start. Racing in pairs? Use one name for the pair.' },
-  custom: { label: 'Make my own', note: 'Your rules', name: 'Our race', details: '' },
-};
+const TYPES = { ...RACES, custom: { label: 'Make my own', note: 'Your rules', name: 'Our race', details: '' } };
 
 const ranked = (entries) => [...entries].sort((a, b) => (a.ms ?? 1e12) - (b.ms ?? 1e12) || a.dnf - b.dnf || b.splits.length - a.splits.length || a.bib - b.bib)
   .map((e, i, all) => ({ ...e, place: e.ms == null ? null : all.findIndex((x) => x.ms === e.ms) + 1 }));
@@ -63,7 +59,7 @@ function homePage() {
       ? h('header', { className: 'bar' }, h('p', { className: 'mark' }, 'Rematch'))
       : h('header', { className: 'hero' }, photo('run'), h('p', { className: 'mark herotop' }, 'Rematch'), h('h1', {}, 'Get your people moving.'), h('p', { className: 'sub' }, 'Races, field days, run clubs and streaks. One link, no app.')),
     mine,
-    h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [['run', '5K run', 'Walk it, jog it or race it'], ['field', 'Field day', 'Teams and silly games'], ['fitness', 'Fitness race', 'Runs and stations'], ['relay', 'Relay', 'Teams, one link'], ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
+    h('section', {}, h('h2', {}, 'Plan something'), h('div', { className: 'rail' }, [...['run', 'xc', 'walk'].map((k) => [k, RACES[k].label, RACES[k].note]), ['field', 'Field day', 'Teams and silly games'], ...['trail', 'track', 'mud', 'tri', 'fitness', 'relay'].map((k) => [k, RACES[k].label, RACES[k].note]), ['other', 'Anything', 'Your idea']].map(([k, label, note]) =>
       h('a', { className: 'card tall', href: `/plan?type=${k}`, onclick: to(`/plan?type=${k}`) }, photo(k === 'other' ? 'picnic' : k), h('strong', {}, label), h('span', {}, note)))),
       h('div', { className: 'rows' }, action('timer', 'Race right now', () => go('/new'), 'Skip the invite and go straight to the start line'))),
     h('section', {}, h('h2', {}, 'Run clubs'), h('a', { className: 'card short', href: '/club', onclick: to('/club') }, photo('run'), h('strong', {}, 'Start a run club'), h('span', {}, 'A run every week, members, messages and awards. Free in beta.'))),
@@ -96,12 +92,10 @@ function createPage(from) {
   const hostLabel = h('span', {}, 'Your name');
   const racing = h('input', { type: 'checkbox', checked: true, onchange: () => { hostName.required = racing.checked; hostField.hidden = !racing.checked; } });
   const hostField = h('label', { className: 'field' }, hostLabel, hostName, h('small', {}, 'A first name or nickname is enough. Anyone with the link can see it.'));
-  const legs = h('textarea', { rows: 8, value: (from?.legs?.length ? from.legs : COURSES.full.legs).join('\n') });
+  const legs = h('textarea', { rows: 8, value: (from?.legs || []).join('\n') }), squads = squadFields(from?.squads, from?.score), squadBox = h('div', { className: 'stack' }, ...squads.els);
   const preview = h('div');
   const list = () => legs.value.split('\n').map((l) => l.trim()).filter(Boolean);
-  const length = h('select', { onchange: () => { if (length.value) legs.value = COURSES[length.value].legs.join('\n'); paint(); } },
-    Object.entries(COURSES).map(([k, c]) => h('option', { value: k }, c.label)), h('option', { value: '' }, 'My own list'));
-  if (from?.legs?.length) length.value = '';
+  const length = h('select', { onchange: () => { if (length.value) legs.value = COURSES[length.value].legs.join('\n'); paint(); } });
   legs.addEventListener('input', () => { length.value = ''; paint(); });
   const top = h('div');
   function paint() {
@@ -114,7 +108,12 @@ function createPage(from) {
     h('div', { className: 'stack' }, field('Race name', name), field('Where to meet', place), field('Notes for racers', details), legFields,
       h('label', { className: 'check' }, racing, h('span', {}, 'I’m racing too'))));
   const setType = (t) => {
-    legFields.hidden = lengthField.hidden = t !== 'fitness';
+    const known = coursesFor(t);
+    legFields.hidden = lengthField.hidden = !known.length;
+    squadBox.hidden = t !== 'xc';
+    length.replaceChildren(...known.map(([k, c]) => h('option', { value: k }, c.label)), h('option', { value: '' }, 'My own list'));
+    if (from?.legs?.length) length.value = '';
+    else if (known.length) legs.value = known[0][1].legs.join('\n');
     if (sameName(name.value, TYPES[type].name)) name.value = TYPES[t].name;
     if (details.value === TYPES[type].details) details.value = TYPES[t].details;
     type = t;
@@ -129,7 +128,7 @@ function createPage(from) {
       body: {
         name: name.value, type, details: details.value, place: place.value, device,
         starts: starts.get(),
-        legs: type === 'fitness' ? list() : [],
+        legs: coursesFor(type).length ? list() : [], ...(type === 'xc' && squads.get()),
         racing: racing.checked, hostName: racing.checked ? hostName.value : '', parent: from?.code,
       },
     });
@@ -139,9 +138,10 @@ function createPage(from) {
   });
   const form = h('form', { className: 'stack', onsubmit: submit },
     h('fieldset', { className: 'pills' }, h('legend', { className: 'hide' }, 'What are you racing?'),
-      ['run', 'fitness', 'relay', 'custom'].map((k) => h('label', {},
+      Object.keys(TYPES).map((k) => h('label', {},
         h('input', { type: 'radio', name: 'type', value: k, checked: k === type, onchange: () => setType(k) }), h('span', {}, TYPES[k].label)))),
     lengthField,
+    squadBox,
     starts.el,
     hostField,
     more,
@@ -174,7 +174,7 @@ function racePage(raceCode) {
     race = next;
     const { now, ...rest } = next;
     const sig = JSON.stringify([rest, saved(), store.get(queueKey)]);
-    if (!photos) photos = [...new Set([...next.legs.map((l) => scene(l, 'crew')), 'win', 'finish'])].map((n) => Object.assign(new Image(), { src: `/img/${n}.webp` })); // ready for when the signal drops
+    if (!photos) photos = [...new Set([...next.legs.map((l) => scene(l, 'crew')), 'win', 'finish'])].map((n) => Object.assign(new Image(), { src: pic(n) })); // ready for when the signal drops
     if (sig !== seen) { seen = sig; remember(`/r/${raceCode}`, { ...rest, host: false }); draw(); }
   }
   async function act(action, body = {}) {
@@ -235,9 +235,19 @@ function racePage(raceCode) {
 
   const team = () => race.type === 'relay';
   const addForm = () => {
-    const input = h('input', { required: true, maxLength: 30, autocomplete: 'off' });
-    sheet(team() ? 'Add a team' : 'Add someone without a phone', h('form', { className: 'stack', onsubmit: busy(async () => { await act('add', { name: input.value }); toast(`${input.value.trim()} is in.`); input.value = ''; input.focus(); }) },
-      field(team() ? 'Team name' : 'Their name', input, 'You tap their name when they finish.'), h('button', { className: 'primary' }, 'Add')));
+    const input = h('input', { required: true, maxLength: 30, autocomplete: 'off' }), pick = squadPick();
+    sheet(team() ? 'Add a team' : 'Add someone without a phone', h('form', { className: 'stack', onsubmit: busy(async () => { await act('add', { name: input.value, squad: pick ? pick.value : undefined }); toast(`${input.value.trim()} is in.`); input.value = ''; input.focus(); }) },
+      field(team() ? 'Team name' : 'Their name', input, 'You tap their name when they finish.'), pick && field('Team', pick), h('button', { className: 'primary' }, 'Add')));
+  };
+  const squadSheet = (e) => sheet(`${e.name}’s team`, ...race.squads.map((s) => h('button', { 'aria-pressed': String(s === e.squad), className: s === e.squad ? 'primary' : '', onclick: busy(async () => { await act('squad', { id: e.id, key: saved().entry?.key, squad: s }); closeSheets(); }) }, s)),
+    e.squad && h('button', { onclick: busy(async () => { await act('squad', { id: e.id, key: saved().entry?.key, squad: null }); closeSheets(); }) }, 'No team'));
+  const squadPick = () => race.squads.length > 0 && h('select', { 'data-keep': 'squad' }, h('option', { value: '' }, 'No team'), race.squads.map((s) => h('option', { value: s }, s)));
+  const squadTable = () => {
+    if (!race.squads.length) return null;
+    const { table, short } = teamScores(race.entries, race.squads, race.score);
+    if (!table.length && !short.length) return null;
+    return h('section', {}, h('h2', {}, 'Team scores'), h('ol', { className: 'rows' }, table.map((t) => h('li', {}, h('b', { className: `rank r${t.rank}` }, t.rank), h('span', {}, t.squad, h('small', {}, t.places.join(' + '))), h('time', {}, t.points))),
+      short.map((t) => h('li', {}, h('b', { className: 'rank r0' }, '–'), h('span', {}, t.squad, h('small', {}, `Needs ${race.score} finishers, has ${t.finished}`))))), h('p', { className: 'fine' }, `Lowest total wins. The first ${race.score} on each team score.`));
   };
   const showQr = () => sheet('Scan to join', qr(link, 'QR code for this race'), h('button', { onclick: share }, icon('share'), 'Share the link instead'));
 
@@ -247,13 +257,13 @@ function racePage(raceCode) {
     race.legs.length ? ['Tap Done after each part', 'It tells you what’s next. The last tap is your finish.'] : ['Tap “I’ve finished” at the line', team() ? 'One tap when your last runner is in.' : 'No signal? Tap anyway. Your time is saved.'],
   ].filter(Boolean).map(([a, b]) => h('li', {}, h('span', {}, a, h('small', {}, b)))));
 
-  async function join(name, claim) {
+  async function join(name, claim, squad) {
     const sent = Date.now();
     let res;
-    try { res = await api(`/races/${raceCode}/join`, { body: { name, device, claim } }); } catch (e) {
+    try { res = await api(`/races/${raceCode}/join`, { body: { name, device, claim, squad } }); } catch (e) {
       if (e.status !== 409 || !race.entries.some((x) => x.name.toLowerCase() === name.trim().toLowerCase())) throw e;
       sheet(`${name.trim()} is already in. Is that you?`, h('p', {}, 'Say yes if you joined earlier from another browser or phone.'),
-        h('button', { className: 'primary', onclick: busy(async () => { await join(name, true); closeSheets(); }) }, 'Yes, that’s me'), h('button', { onclick: closeSheets }, 'No, I’ll use another name'));
+        h('button', { className: 'primary', onclick: busy(async () => { await join(name, true, squad); closeSheets(); }) }, 'Yes, that’s me'), h('button', { onclick: closeSheets }, 'No, I’ll use another name'));
       return;
     }
     if (!team()) store.set('name', name.trim());
@@ -261,9 +271,9 @@ function racePage(raceCode) {
     accept(res.race, sent);
   }
   const joinForm = (button) => {
-    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: team() ? '' : store.get('name') || '', 'data-keep': 'join' });
-    return h('form', { className: 'panel stack', onsubmit: busy(() => join(input.value)) },
-      field(team() ? 'Your team name' : 'Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), h('button', { className: 'primary' }, button));
+    const input = h('input', { required: true, maxLength: 30, autocomplete: 'nickname', value: team() ? '' : store.get('name') || '', 'data-keep': 'join' }), pick = squadPick();
+    return h('form', { className: 'panel stack', onsubmit: busy(() => join(input.value, undefined, pick ? pick.value : undefined)) },
+      field(team() ? 'Your team name' : 'Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), pick && field('Your team', pick), h('button', { className: 'primary' }, button));
   };
 
   function lobby() {
@@ -276,7 +286,8 @@ function racePage(raceCode) {
       !race.host && h('section', {}, h('h2', {}, me ? 'What happens next' : 'How it works'), steps(!!me)),
       race.details && h('p', {}, race.details),
       h('section', {}, h('h2', {}, 'Start list'), h('ul', { className: 'rows' }, race.entries.map((e) => h('li', { className: e.id === me?.id ? 'me' : '' },
-        bib(e.bib), h('span', {}, e.name),
+        bib(e.bib), h('span', {}, e.name, e.squad && h('small', {}, e.squad)),
+        race.squads.length > 0 && (race.host || e.id === me?.id) && h('button', { className: e.squad ? 'mini quiet' : 'mini', 'aria-label': `Team for ${e.name}`, onclick: () => squadSheet(e) }, e.squad ? 'Change' : 'Pick team'),
         (race.host || e.id === me?.id) && h('button', {
           className: 'round', 'aria-label': e.id === me?.id && !race.host ? 'Leave the race' : `Remove ${e.name}`,
           onclick: ask(e.id === me?.id && !race.host ? 'Leave this race?' : `Remove ${e.name}?`, () => act('remove', { id: e.id, key: saved().entry?.key }), e.id === me?.id && !race.host ? 'Leave' : 'Remove'),
@@ -411,7 +422,7 @@ function racePage(raceCode) {
   const board = (list, me, out = []) => h('ol', { className: 'rows' }, list.map((e) => {
     const tap = e.id !== me?.id && out.some((o) => o.id === e.id), now = race.legs[e.splits.length] ?? 'Racing';
     return h('li', { className: e.id === me?.id ? 'me' : '' },
-      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, tap && h('small', {}, now), pace(race, e.ms) && h('small', {}, pace(race, e.ms))),
+      h('b', { className: `rank r${e.place ?? 0}` }, e.place ?? '–'), bib(e.bib), h('span', {}, e.name, e.squad && h('small', {}, e.squad), tap && h('small', {}, now), pace(race, e.ms) && h('small', {}, pace(race, e.ms))),
       tap ? [h('button', { className: 'tap mini', 'aria-label': `${e.name} finished`, onclick: finishTap(e, false) }, 'Finished'), dropOut(e)]
         : h('time', {}, e.ms != null ? clock(e.ms, true) : e.dnf ? 'Did not finish' : now),
       race.host && (e.ms != null || e.dnf) && h('button', { className: 'round', 'aria-label': `Undo ${e.name}`, onclick: ask(`Clear ${e.name}’s result${race.status === 'done' ? ' and reopen the race' : ''}?`, () => act('undo', { id: e.id }), 'Clear result') }, icon('rotate-ccw')));
@@ -454,6 +465,7 @@ function racePage(raceCode) {
       stats(me?.ms != null
         ? [['Your time', clock(me.ms, true)], ['Your place', `${ordinal(me.place)} of ${list.length}`], pace(race, me.ms) ? ['Your pace', pace(race, me.ms)] : me.place === 1 ? ['Won by', done[1] ? clock(done[1].ms - me.ms, true) : '–'] : ['Behind first', `+${clock(me.ms - winner.ms, true)}`]]
         : [['Winning time', winner?.ms != null ? clock(winner.ms, true) : '–'], ['Finished', `${done.length} of ${list.length}`], ['Date', new Date(race.startAt).toLocaleDateString([], { month: 'short', day: 'numeric' })]]),
+      squadTable(),
       h('section', {}, h('h2', {}, 'Leaderboard'), board(list, me)),
       me?.splits.length > 0 && splitTable(me),
       h('div', { className: 'rows' }, race.host && action('settings-2', 'Host settings', hostTools), !race.host && action('plus', 'Host your own race', () => go('/new'))),
@@ -479,7 +491,7 @@ async function shareCard(race, list, me) {
   const face = (size, weight = 700) => { x.font = `${weight} ${size}px "Barlow Condensed", sans-serif`; };
   const fit = (s, width) => { if (x.measureText(s).width <= width) return s; while (s && x.measureText(`${s}…`).width > width) s = s.slice(0, -1); return `${s}…`; };
   const img = new Image();
-  img.src = `/img/${me?.place === 1 ? 'win' : 'finish'}.webp`;
+  img.src = pic(me?.place === 1 ? 'win' : 'finish');
   await img.decode();
   const Y = '#ffd21f', W = '#fff', mine = list.find((e) => e.id === me?.id), star = mine?.ms != null ? mine : list[0];
   x.fillStyle = '#0c0e0d'; x.fillRect(0, 0, 1080, 1350);

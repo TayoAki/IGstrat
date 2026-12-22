@@ -111,7 +111,7 @@ test('calendar file and link previews', async (t) => {
   assert.match(ics, /SUMMARY:Run\\, <b>fun<\/b>\\; go\r\n/);
   assert.ok(ics.split('\r\n').every((l) => Buffer.byteLength(l) <= 75));
   assert.ok(!ics.includes('Elm') && !page.includes('Elm') && !page.includes('<b>fun'));
-  assert.match(page, /og:image" content="https:\/\/example.com\/img\/og-run.jpg"/);
+  assert.match(page, /og:image" content="https:\/\/example.com\/img\/og-run\.jpg\?v=2"/);
 });
 
 test('weekly slot keeps its local time when the clocks change', () => {
