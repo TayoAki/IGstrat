@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Rematch",
+    "slug": "rematch",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "rematch",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0c0e0d",
+    "ios": {
+      "bundleIdentifier": "com.rematch.run",
+      "config": { "usesNonExemptEncryption": false }
+    },
+    "android": {
+      "package": "com.rematch.run",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#0c0e0d",
+        "foregroundImage": "./assets/images/android-foreground.png",
+        "monochromeImage": "./assets/images/android-monochrome.png"
+      },
+      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"]
+    },
+    "web": { "output": "single" },
+    "plugins": [
+      "expo-router",
+      ["expo-splash-screen", { "backgroundColor": "#0c0e0d", "image": "./assets/images/splash.png", "imageWidth": 120 }],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Rematch uses your location to measure your run and draw your route.",
+          "locationAlwaysAndWhenInUsePermission": "Rematch uses your location to measure your run and draw your route.",
+          "locationFullAccuracyPermission": "Rematch needs your precise location to measure distance.",
+          "motionUsagePermission": false,
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "androidForegroundServiceIcon": "./assets/images/notification.png"
+        }
+      ],
+      "expo-sqlite",
+      "expo-font",
+      "@maplibre/maplibre-react-native"
+    ],
+    "experiments": { "typedRoutes": true, "reactCompiler": true }
+  }
+}

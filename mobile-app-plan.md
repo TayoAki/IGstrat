@@ -63,6 +63,12 @@ For people racing side by side, the finish tap stays best. Phone GPS can be off 
 | **4. Heart rate** | Bluetooth chest straps, live effort on screen | Works with two brands |
 | **5. Oura and WHOOP** | Sleep and recovery before race day, shown only to you | Their review is approved |
 
+**Where it stands:** the run tracker from step 2 came first and is in [`rematch-app`](rematch-app/README.md): live map, distance, pace, splits and past runs. It isn't linked to accounts or races yet, and nobody has run with it on a real phone.
+
+**Maps:** [OpenFreeMap](https://openfreemap.org), which is free, needs no key and allows commercial use.
+
+**Location:** people only need to allow it "While using the app". A run keeps tracking with the phone locked.
+
 Steps 1 to 3 cover most people. Many watches and rings already write to Apple Health or Health Connect, so step 5 can wait.
 
 ### How a result gets its badge
