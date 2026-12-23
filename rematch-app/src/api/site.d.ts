@@ -19,3 +19,13 @@ declare module '@site/consent' {
   export const optsInBySigningUp: (zone: string) => boolean;
   export const WORDS: { us: string; other: string; box: string };
 }
+declare module '@site/plans' {
+  import type { Challenge, Member } from '@/api/types';
+  export type PlanName = 'hard' | 'easy' | 'own';
+  export const PLANS: Record<PlanName, { label: string; name: string; days: number; rule: 'restart' | 'continue'; tasks: string[] }>;
+  export const RULES: Record<'restart' | 'continue', string>;
+  export const CAREFUL: { hard: string; other: string };
+  export const NUDGES: [line: string, label: string, words: string][];
+  export function says(group: Challenge, me: Member, hour: number, startDay: string): [mood: 'win' | 'asleep' | 'watch' | 'happy', line: string];
+  export function state(group: Challenge, member: Member): string;
+}

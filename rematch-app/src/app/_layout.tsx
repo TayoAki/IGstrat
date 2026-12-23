@@ -9,6 +9,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { queries } from '@/api/queries';
 import { usePerson } from '@/api/session';
+import { useReminders } from '@/reminders';
 import { colors } from '@/theme';
 import { ready } from '@/tracking/db';
 import * as outbox from '@/tracking/outbox';
@@ -43,6 +44,7 @@ function App() {
 
   return (
     <QueryClientProvider client={queries}>
+      <Reminders signedIn={signedIn} />
       <KeyboardProvider>
         <ThemeProvider value={theme}>
           <StatusBar style="light" />
@@ -53,6 +55,9 @@ function App() {
               <Stack.Screen name="recording" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
               <Stack.Screen name="run/[id]" options={{ title: '' }} />
               <Stack.Screen name="plan" options={{ title: 'Plan a race', presentation: 'modal' }} />
+              <Stack.Screen name="challenge" options={{ title: 'Start a challenge', presentation: 'modal' }} />
+              <Stack.Screen name="s/[code]/nudge" options={{ title: '', ...sheet }} />
+              <Stack.Screen name="s/[code]/reminders" options={{ title: 'Reminders', ...sheet }} />
               <Stack.Screen name="edit-me" options={{ title: 'Your details', presentation: 'modal' }} />
               <Stack.Screen name="e/[code]/rsvp" options={{ title: 'Before you join', ...sheet }} />
               <Stack.Screen name="e/[code]/guests" options={{ title: 'Who’s coming', ...sheet }} />
@@ -62,6 +67,7 @@ function App() {
             <Stack.Screen name="sign-in" options={{ title: 'Sign in' }} />
             <Stack.Screen name="e/[code]/index" options={{ title: '', headerTransparent: true }} />
             <Stack.Screen name="r/[code]" options={{ title: '' }} />
+            <Stack.Screen name="s/[code]/index" options={{ title: '' }} />
           </Stack>
         </ThemeProvider>
       </KeyboardProvider>
@@ -69,10 +75,15 @@ function App() {
   );
 }
 
+function Reminders({ signedIn }: { signedIn: boolean }) {
+  useReminders(signedIn);
+  return null;
+}
+
 /** Signed out, or signed out from somewhere else: everything but links and signing in leads to welcome. */
 function useGate(signedIn: boolean) {
   const at = useSegments()[0] as string | undefined;
-  const open = signedIn || ['welcome', 'sign-in', 'e', 'r'].includes(at ?? '');
+  const open = signedIn || ['welcome', 'sign-in', 'e', 'r', 's'].includes(at ?? '');
   useEffect(() => {
     if (open) return;
     // Next tick, once the router has let go of the page that just closed.

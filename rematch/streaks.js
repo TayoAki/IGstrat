@@ -100,6 +100,15 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
       locked: !!q('SELECT 1 FROM ticks t JOIN streakers m ON m.id = t.member_id WHERE m.streak_id = ?').get(g.id) };
   }
 
+  // A line for the app's home screen: where one person stands in one group.
+  function brief(c, id, host) {
+    const g = read(q('SELECT * FROM streaks WHERE code = ?').get(c)), m = g && q('SELECT * FROM streakers WHERE id = ? AND streak_id = ?').get(id, g.id);
+    if (!g || (!m && !host)) return null;
+    const w = m && where(g, m);
+    return { code: g.code, name: g.name, days: g.days, tasks: g.tasks.length, host, people: q('SELECT COUNT(*) n FROM streakers WHERE streak_id = ?').get(g.id).n,
+      me: m ? { start: m.start, date: w.date, remind: m.remind, begun: w.date >= m.start, day: w.day, streak: w.streak, left: w.left, done: w.today, finished: w.finished } : null };
+  }
+
   // ---------- Reminders ----------
   const pending = new Set();
   function tell(g, m, [title, body], tag) {
@@ -266,5 +275,5 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
       streakPeople: q('SELECT COUNT(*) n FROM streakers').get().n, streakPeopleReminded: q('SELECT COUNT(DISTINCT member_id) n FROM subs').get().n,
     };
   }
-  return { find, view, create, actions, stats, sweep, settled: () => Promise.all(pending) };
+  return { find, view, brief, create, actions, stats, sweep, settled: () => Promise.all(pending) };
 }

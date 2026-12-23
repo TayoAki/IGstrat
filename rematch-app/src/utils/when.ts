@@ -20,3 +20,7 @@ export function nextSaturday(now: number) {
 }
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+const pad = (n: number) => String(n).padStart(2, '0');
+/** A day the way the server writes it, like "2027-01-09". */
+export const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const dayName = (iso: string) => new Date(`${iso}T12:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });

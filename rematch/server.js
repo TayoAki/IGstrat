@@ -304,12 +304,12 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
     },
   };
   const events = makeEvents({ db, q, limit, now, who, push, races, maxRacers: MAX_ENTRIES, site: contact }), clubs = makeClubs({ db, q, limit, now, who, events });
-  people = makePeople({ db, q, limit, now, mail, push });
+  people = makePeople({ db, q, limit, now, mail, push, brief: { streak: streaks.brief } });
   const directory = makeDirectory({ q, db, limit, now, who }), desk = makeDesk({ q, db, limit, now, mail, people, email });
 
   const TYPE = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
   const files = new Map();
-  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'courses.js', 'races.js', 'consent.js', 'find.js', 'checklist.js', 'gps.js', 'waiver.js', 'desk.js', 'event.js', 'club.js', 'live.js', 'profile.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].flatMap((n) => (n.startsWith('coach') ? [`img/${n}.webp`] : [`img/${n}.webp`, `img/${n}-s.webp`])), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
+  for (const f of ['index.html', 'app.js', 'ui.js', 'board.js', 'streak.js', 'plans.js', 'courses.js', 'races.js', 'consent.js', 'find.js', 'checklist.js', 'gps.js', 'waiver.js', 'desk.js', 'event.js', 'club.js', 'live.js', 'profile.js', 'remind.js', 'sw.js', 'qrcode.js', 'icons.js', 'style.css', ...[...COVERS, 'ski', 'row', 'pull', 'burpee', 'carry', 'lunge', 'coach-happy', 'coach-watch', 'coach-asleep', 'coach-win'].flatMap((n) => (n.startsWith('coach') ? [`img/${n}.webp`] : [`img/${n}.webp`, `img/${n}-s.webp`])), ...COVERS.map((n) => `img/og-${n}.jpg`), 'icon.svg', 'icon-180.png', 'icon-512.png', 'coach-192.png', 'badge-96.png', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2']) {
     files.set(`/${f}`, { body: readFileSync(join(PUBLIC, f)), type: TYPE[extname(f)] });
   }
   // Code lives under an address that changes with every release, so phones can keep it for a year and never run a stale mix.

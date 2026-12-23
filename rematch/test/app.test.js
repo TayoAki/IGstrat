@@ -29,3 +29,19 @@ test('home lists your invites and races once each, and nobody else’s', async (
   assert.equal((await call('/me/home', {}, { 'x-person': '' })).status, 401);
   assert.equal((await call('/app')).mail, false);
 });
+
+test('home lists your challenges and where you are today', async (t) => {
+  const { call } = await setup(t), ana = await join(call, 'Ana'), bo = await join(call, 'Bo');
+  const made = await call('/streaks', { name: 'Us', hostName: 'Ana', days: 75, start: '2027-01-09', tasks: ['Read', 'Walk'], rule: 'restart', tz: 'UTC' }, ana);
+  const { made: b } = await call(`/streaks/${made.code}/join`, { name: 'Bo', tz: 'UTC' }, bo);
+  await call(`/streaks/${made.code}/tick`, { ...b, day: '2027-01-09', task: 0, on: true }, bo);
+  const [mine] = (await call('/me/home', {}, bo)).streaks;
+  assert.deepEqual([mine.code, mine.days, mine.tasks, mine.host, mine.people, mine.me.day, mine.me.left, mine.me.done, mine.me.remind], [made.code, 75, 2, false, 2, 1, 1, false, '18:00']);
+  await call(`/streaks/${made.code}/tick`, { ...b, day: '2027-01-09', task: 1, on: true }, bo);
+  assert.deepEqual((({ done, streak }) => [done, streak])((await call('/me/home', {}, bo)).streaks[0].me), [true, 1]);
+  assert.equal((await call('/me/home', {}, ana)).streaks[0].host, true);
+  await call(`/streaks/${made.code}/remove`, { id: made.member.id, key: made.member.key }, { ...ana, 'x-host-key': made.hostKey });
+  assert.equal((await call('/me/home', {}, ana)).streaks[0].me, null);
+  await call(`/streaks/${made.code}/delete`, {}, { ...ana, 'x-host-key': made.hostKey });
+  assert.deepEqual((await call('/me/home', {}, bo)).streaks, []);
+});

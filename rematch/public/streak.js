@@ -4,22 +4,13 @@ import {
   remember, shareLink, sheet, stats, store, swap, tabs, toast,
 } from './ui.js';
 import { account, codeButton } from './profile.js';
+import { CAREFUL, NUDGES, PLANS, RULES, plural, says, state } from './plans.js';
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const pad = (n) => String(n).padStart(2, '0');
 const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const nice = (t) => new Date(`2020-01-01T${t}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayName = (d) => new Date(`${d}T12:00`).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-const PLANS = {
-  hard: { label: '75-day', name: 'Our 75-day challenge', days: 75, rule: 'restart',
-    tasks: ['45-minute workout', 'Second 45-minute workout, outside', 'Stick to my food plan, no alcohol', 'Drink a gallon (3.8 L) of water', 'Read 10 pages', 'Take a progress photo'] },
-  easy: { label: '30-day easier', name: 'Our 30-day challenge', days: 30, rule: 'continue',
-    tasks: ['Move for 30 minutes', 'Eat one home-cooked meal', 'Drink water with every meal', 'Read 10 pages'] },
-  own: { label: 'Make my own', name: 'Our challenge', days: 21, rule: 'continue', tasks: ['Move for 20 minutes'] },
-};
-const RULES = { restart: 'Back to day 1', continue: 'Keep going, the miss shows' };
 
 export function createStreakPage() {
   let plan = 'hard';
@@ -35,7 +26,7 @@ export function createStreakPage() {
     const p = PLANS[k];
     plan = k;
     name.value = p.name; days.value = p.days; tasks.value = p.tasks.join('\n'); rule.value = p.rule;
-    note.textContent = k === 'hard' ? 'This one is a lot: two workouts and a gallon of water every day. Spread the water out, and check with a doctor first if you have a health condition. Change anything under “Customize”.' : 'General ideas, not medical advice. Pick things you can do every day.';
+    note.textContent = CAREFUL[k] ?? CAREFUL.other;
     preview();
   }
   const more = h('details', { className: 'more', open: false }, h('summary', {}, icon('settings-2'), h('span', {}, 'Customize', h('small', {}, 'The list, length, start day and missed days'))),
@@ -140,15 +131,13 @@ export function streakPage(code, missing) {
       store.set('name', input.value.trim());
     }) }, field('Your name', input, 'A first name or nickname is enough. Anyone with the link can see it.'), ...acc.els, h('button', { className: 'primary' }, 'I’m in'));
   }
-  const NUDGES = [['wave', 'Friendly', 'is waving at you'], ['watch', 'Impatient', 'is tapping their foot'], ['drama', 'Dramatic', 'has started pacing']];
   const nudgeSheet = (m) => () => (m.reachable
     ? sheet(`Nudge ${m.name}`, coach('watch'), h('p', {}, 'It pops up on their phone. One a day each, so make it count.'), h('div', { className: 'rows' }, NUDGES.map(([line, label, text]) =>
       action('bell', label, busy(async () => { const r = await act('nudge', { to: m.id, line }); closeSheets(); toast(r.sent ? `Nudged ${m.name}.` : `${m.name} has friend nudges off. Message them instead.`); }), `“${mine().name} ${text}”`))))
     : sheet(`Nudge ${m.name}`, h('p', {}, `${m.name} hasn’t turned on reminders, so send a message instead.`),
       h('button', { className: 'primary', onclick: shareLink(group.name, `${m.name}, ${plural(m.left, 'thing')} left today. We’re waiting!`, link) }, icon('share'), 'Send a message')));
-  const state = (m) => (m.finished ? 'Finished!' : !m.begun ? 'Starts soon' : m.done ? 'Done today' : m.left === group.tasks.length ? 'Not started today' : `${m.left} left today`);
   const roster = () => h('ul', { className: 'rows' }, [...group.members].sort((a, b) => b.done - a.done || b.streak - a.streak || a.left - b.left).map((m) => h('li', { className: m.id === group.me?.id ? 'me' : '' },
-    avatar(m.name), h('span', {}, m.name, h('small', { className: m.done ? 'good' : '' }, state(m))),
+    avatar(m.name), h('span', {}, m.name, h('small', { className: m.done ? 'good' : '' }, state(group, m))),
     h('b', { className: `flame${m.streak ? '' : ' out'}`, 'aria-label': plural(m.streak, 'day') + ' streak' }, icon('flame'), m.streak),
     group.me && m.id !== group.me.id && m.begun && !m.done && !m.finished && (group.me.nudged.includes(m.id) ? h('small', {}, 'Nudged') : h('button', { className: 'mini', onclick: nudgeSheet(m) }, 'Nudge')))));
 
@@ -206,17 +195,8 @@ export function streakPage(code, missing) {
   const inviteSheet = () => sheet('Invite friends', qr(link, 'QR code for this group'), h('button', { className: 'primary', onclick: share() }, icon('share'), 'Share the link'));
 
   // ---------- Page ----------
-  function says(me) {
-    const friend = group.members.find((m) => m.id !== me.id && m.done);
-    if (me.finished) return ['win', 'You did it. I’m not crying, it’s the hairspray.'];
-    if (!me.begun) return ['asleep', `We start ${dayName(group.me.start)}. Wake me up then.`];
-    if (me.done) return ['win', 'Done for today. Hit pause and put your feet up.'];
-    if (new Date().getHours() >= 20) return ['watch', `${plural(me.left, 'thing')} left, and midnight is coming.`];
-    if (friend) return ['watch', `${friend.name} is already done. ${plural(me.left, 'thing')} left for you.`];
-    return ['happy', me.left < group.tasks.length ? `Look at you go! ${plural(me.left, 'thing')} left.` : `Day ${me.day}! Leg warmers on, let’s go!`];
-  }
   function page() {
-    const me = mine(), my = group.me, [mood, line] = me ? says(me) : ['happy', `${plural(group.days, 'day')}. Same list. No hiding.`];
+    const me = mine(), my = group.me, [mood, line] = me ? says(group, me, new Date().getHours(), dayName(group.me.start)) : ['happy', `${plural(group.days, 'day')}. Same list. No hiding.`];
     const top = h('header', { className: 'coach' }, h('a', { className: 'round', href: '/', 'aria-label': 'Back', onclick: to('/') }, icon('arrow-left')), h('p', { className: 'where' }, group.name),
       h('div', {}, me && me.begun ? h('h1', {}, h('small', {}, 'Day'), me.day, h('small', {}, `of ${group.days}`)) : h('h1', { className: 'plain' }, group.name), h('p', { className: 'bubble' }, line)), coach(mood));
     return [

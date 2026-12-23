@@ -13,7 +13,7 @@ export function PasteLink() {
   const [problem, setProblem] = useState<string | null>(null);
   const open = () => {
     const path = readLink(words);
-    if (!path) return setProblem('That doesn’t look like a Rematch invite or race link.');
+    if (!path) return setProblem('That doesn’t look like a Rematch link.');
     setProblem(null);
     setWords('');
     router.push(path);

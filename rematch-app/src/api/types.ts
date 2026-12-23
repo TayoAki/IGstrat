@@ -5,6 +5,20 @@ export type Rsvp = 'yes' | 'maybe' | 'no';
 export type Home = {
   invites: { code: string; name: string; kind: string; cover: string; starts: number; tz: string; status: string; race: string | null; host: boolean; rsvp: Rsvp | null; going: number }[];
   races: { code: string; name: string; type: string; starts: number | null; status: RaceStatus; made: number; host: boolean; racers: number; ms: number | null }[];
+  streaks: ChallengeRow[];
+};
+/** One of your challenges, in a line. `me` is null when you set it up but aren't doing it. */
+export type ChallengeRow = {
+  code: string; name: string; days: number; tasks: number; host: boolean; people: number;
+  me: { start: string; date: string; remind: string | null; begun: boolean; day: number; streak: number; left: number; done: boolean; finished: boolean } | null;
+};
+
+/** `reachable` means the website can send them a nudge. */
+export type Member = { id: number; name: string; day: number; streak: number; best: number; missed: number; finished: boolean; done: boolean; left: number; reachable: boolean; begun: boolean };
+export type Challenge = {
+  host: boolean; code: string; name: string; days: number; start: string; tasks: string[]; rule: 'restart' | 'continue'; members: Member[]; locked: boolean;
+  /** Days are written like "2027-01-09". `late` is yesterday, while it can still be ticked. */
+  me: { id: number; name: string; start: string; today: string; cells: ('did' | 'miss' | 'now')[]; ticks: number[]; late: { day: string; ticks: number[] } | null; remind: string | null; friends: boolean; nudged: number[] } | null;
 };
 
 export type Face = { code: string; pic: number | null };

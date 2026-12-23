@@ -21,7 +21,7 @@ import { colors, spacing } from '@/theme';
 /** Where to go once someone is in. Only ever a page in this app. */
 export const useNext = (): Href => {
   const { next } = useLocalSearchParams<{ next?: string }>();
-  return (next && /^\/[er]\/[a-z0-9]{8}(\/rsvp\?answer=(yes|maybe|no))?$/.test(next) ? next : '/') as Href;
+  return (next && /^\/[ers]\/[a-z0-9]{8}(\/rsvp\?answer=(yes|maybe|no))?$/.test(next) ? next : '/') as Href;
 };
 
 /** The gate. A name and an email first, then everything opens. */
@@ -48,6 +48,7 @@ export function Welcome() {
     if (!noName && !badEmail) act(() => signUp({ name, email: email.trim(), phone, news }))();
   };
   const invited = next !== '/';
+  const challenge = next.toString().startsWith('/s/');
 
   return (
     <Form
@@ -55,11 +56,11 @@ export function Welcome() {
         <View style={[styles.hero, { paddingTop: insets.top }]}>
           <Image source={require('@/assets/images/welcome.webp')} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
           <View style={[StyleSheet.absoluteFill, styles.shade]} />
-          <Words as="huge" accessibilityRole="header">{invited ? 'Who’s coming?' : 'Race your friends.'}</Words>
-          <Words>{invited ? 'Add your name and email to answer the invite.' : 'Add your name and email to get started.'}</Words>
+          <Words as="huge" accessibilityRole="header">{challenge ? 'Join the challenge.' : invited ? 'Who’s coming?' : 'Race your friends.'}</Words>
+          <Words>{challenge ? 'Add your name and email to see the list and who’s in.' : invited ? 'Add your name and email to answer the invite.' : 'Add your name and email to get started.'}</Words>
         </View>
       }>
-      <Field label="Your name" value={name} onChangeText={setName} maxLength={30} autoComplete="name" textContentType="name" returnKeyType="next" onSubmitEditing={() => emailBox.current?.focus()} submitBehavior="submit" hint="A first name or nickname is enough. Other racers see it." problem={tried ? noName || null : null} />
+      <Field label="Your name" value={name} onChangeText={setName} maxLength={30} autoComplete="name" textContentType="name" returnKeyType="next" onSubmitEditing={() => emailBox.current?.focus()} submitBehavior="submit" hint="A first name or nickname is enough. Friends you join see it." problem={tried ? noName || null : null} />
       <Field ref={emailBox} label="Email" value={email} onChangeText={setEmail} maxLength={254} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => phoneBox.current?.focus()} submitBehavior="submit" hint="Only you and Rematch see it." problem={tried ? badEmail || null : null} />
       <Field ref={phoneBox} label="Phone (optional)" value={phone} onChangeText={setPhone} maxLength={20} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" />
       {!auto && <Check title={WORDS.box} note="Optional. Turn it off any time." on={news} onChange={setNews} />}
@@ -72,7 +73,7 @@ export function Welcome() {
         {'  '}
         <Words as="small" accessibilityRole="link" style={styles.link} onPress={() => Linking.openURL(`${SITE}/privacy`)}>Privacy</Words>
       </Words>
-      {invited && <Link href={next.toString().split('/rsvp')[0] as Href} style={styles.link}><Words style={styles.link}>Back to the invite</Words></Link>}
+      {next.toString().startsWith('/e/') && <Link href={next.toString().split('/rsvp')[0] as Href} style={styles.link}><Words style={styles.link}>Back to the invite</Words></Link>}
     </Form>
   );
 }

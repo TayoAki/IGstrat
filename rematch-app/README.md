@@ -4,6 +4,7 @@ The phone app for Rematch, built with Expo (React Native). It shares accounts, i
 
 - **The gate:** no name and email, no app. An invite link shows the plan and how many are going. Who, the hidden address and the chat open once you answer.
 - **Races:** plan one, invite people, count down together, finish, results, rematch. The host can tap in people without phones.
+- **Challenges:** the 75-day list, an easier 30-day one, or your own. Tick it off each day, see everyone's streak, and get reminders.
 - **Runs:** live map, distance, pace, splits and past runs, on your own or during a race.
 
 ## Run it
@@ -30,7 +31,7 @@ npm test && npm run typecheck && npm run lint && npx expo-doctor
 |---|---|
 | `src/app` | Routes only. Each one shows a screen |
 | `src/screens` | One file or folder per screen |
-| `src/api` | The website: signing in, keys, requests. Race types and sign-up words come straight from `../rematch/public` |
+| `src/api` | The website: signing in, keys, requests. Race types, challenge lists and sign-up words come straight from `../rematch/public` |
 | `src/tracking` | GPS, distance, saving. `engine.ts` turns GPS readings into distance. `outbox.ts` holds race taps until they're sent |
 | `src/components`, `src/theme` | Shared pieces, colors and sizes |
 
@@ -43,6 +44,7 @@ npm test && npm run typecheck && npm run lint && npx expo-doctor
 - **Race times:** a tap is saved on the phone first, then sent. With no signal it waits and tries again whenever the app is open. The time stays the moment you tapped.
 - **Finishing by itself:** with GPS and a known distance, the clock can stop when you reach it, even with the phone locked. It's on for races with no place, and off when there's a finish line.
 - **Signing in:** there's no password. Use a code from a phone or browser that's signed in, or one by email once the site can send email.
-- **Not here yet:** notifications, links that open the app, clubs, streaks, and running a field day. The website has those.
+- **Reminders:** the phone sets its own, so they need no server or signal. They stop once today is done, and after three days without opening the app. `src/reminders/plan.ts` decides which ones.
+- **Not here yet:** messages from other people, such as nudges and race updates, links that open the app, clubs, and running a field day. The website has those.
 - **Map:** [OpenFreeMap](https://openfreemap.org), free with no key. Set `EXPO_PUBLIC_MAP_STYLE` to use another. The credit on the map has to stay.
 - **Distance target:** within 2% on a measured 5K. Simulated runs pass. Real ones haven't been tried.

@@ -14,7 +14,7 @@ const KINDS = {
 };
 const bytes = (s, max = 4096) => { if (typeof s !== 'string' || s.length > max) throw new Problem(400, 'That sign-in was not valid.'); return Buffer.from(s, 'base64url'); };
 
-export function makePeople({ db, q, limit, now, mail, push }) {
+export function makePeople({ db, q, limit, now, mail, push, brief }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL, photo BLOB, pic INTEGER, open INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
       email TEXT NOT NULL, phone TEXT NOT NULL, news INTEGER NOT NULL, agreed INTEGER, how TEXT);
@@ -178,7 +178,8 @@ export function makePeople({ db, q, limit, now, mail, push }) {
         const r = q('SELECT id, code, name, type, starts, start_at, status, created FROM races WHERE code = ?').get(c);
         return r && { code: r.code, name: r.name, type: r.type, starts: r.start_at ?? r.starts, status: r.status, made: r.created, host: hosting('race', c), racers: q('SELECT COUNT(*) n FROM entries WHERE race_id = ?').get(r.id).n, ms: q('SELECT finish_ms FROM entries WHERE id = ?').get(row('race', c))?.finish_ms ?? null };
       }).filter(Boolean);
-      return { invites, races };
+      const streaks = mine('streak').map((c) => brief.streak(c, row('streak', c), hosting('streak', c))).filter(Boolean);
+      return { invites, races, streaks };
     },
     edit(b, req) {
       const p = need(req);

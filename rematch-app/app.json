@@ -56,6 +56,7 @@
       "@maplibre/maplibre-react-native",
       ["expo-secure-store", { "faceIDPermission": false }],
       "expo-image",
+      ["expo-notifications", { "icon": "./assets/images/notification.png", "color": "#ffd21f", "enableRemoteNotifications": false }],
       "@react-native-community/datetimepicker"
     ],
     "experiments": {
