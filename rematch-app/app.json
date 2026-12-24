@@ -19,7 +19,7 @@
       "package": "com.rematch.run",
       "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#0c0e0d",
+        "backgroundColor": "#ffd21f",
         "foregroundImage": "./assets/images/android-foreground.png",
         "monochromeImage": "./assets/images/android-monochrome.png"
       },
