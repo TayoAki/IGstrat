@@ -5,7 +5,7 @@ import { person, signedOut } from './session';
 export const SITE = process.env.EXPO_PUBLIC_SITE ?? 'https://rematch-production-648f9b20.up.railway.app';
 const HERE = process.env.EXPO_OS === 'web' ? '' : SITE;
 
-export const photo = (name: string) => `${HERE}/img/${name}.webp?v=3`;
+export const photo = (name: string) => `${HERE}/img/${name}.webp?v=4`;
 export const facePhoto = (face: { code: string; pic: number | null } | null | undefined) => (face?.pic ? `${HERE}/face/${face.code}.jpg?v=${face.pic}` : null);
 
 export class ApiError extends Error {

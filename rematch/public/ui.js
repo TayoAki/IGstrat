@@ -211,7 +211,7 @@ export function swap(kids, keep = true) {
   }
 }
 
-export const coach = (mood) => h('img', { className: 'coachpic', src: `/img/coach-${mood}.webp`, alt: '' });
+export const coach = (mood) => h('img', { className: 'coachpic', src: `/img/coach-${mood}.webp?v=4`, alt: '' });
 
 export const countdown = (ms) => {
   const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);

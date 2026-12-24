@@ -5,7 +5,7 @@ addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json(); } catch { /* still show something: browsers require it */ }
   e.waitUntil(registration.showNotification(d.title || 'Your list is waiting', {
-    body: d.body || 'Open your group to tick it off.', tag: d.tag, renotify: !!d.tag, icon: '/coach-192.png', badge: '/badge-96.png', data: { url: d.url || '/' },
+    body: d.body || 'Open your group to tick it off.', tag: d.tag, renotify: !!d.tag, icon: '/coach-192.png?v=2', badge: '/badge-96.png', data: { url: d.url || '/' },
   }));
 });
 addEventListener('notificationclick', (e) => {

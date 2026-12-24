@@ -74,7 +74,7 @@ A person is counted by browser, so someone who switches phones or clears their d
 
 `public/qrcode.js` is [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) 2.0.4, MIT licence.
 
-Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and Coach Rewind pictures in `public/img` are AI-generated; the people in them are not real. When a photo changes, raise the `?v=` number in `ui.js` (`pic`) and `server.js` (link previews), because phones keep photos for a week.
+Icons are from [Lucide](https://lucide.dev), ISC licence. The photos and pictures of Coach Rewind, a frog, in `public/img` are AI-generated; the people in them are not real. When a photo changes, raise the `?v=` number in `ui.js` (`pic`, or `coach`), the app's `src/api/client.ts` and `server.js` (link previews), because phones keep photos for a week.
 
 ## Accounts, the directory and the blog
 

@@ -18,12 +18,12 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // Coach Rewind's mood and line for where you are today.
 export function says(group, me, hour, startDay) {
   const friend = group.members.find((m) => m.id !== me.id && m.done);
-  if (me.finished) return ['win', 'You did it. I’m not crying, it’s the hairspray.'];
+  if (me.finished) return ['win', 'You did it. I’m not crying, frogs are always damp.'];
   if (!me.begun) return ['asleep', `We start ${startDay}. Wake me up then.`];
   if (me.done) return ['win', 'Done for today. Hit pause and put your feet up.'];
   if (hour >= 20) return ['watch', `${plural(me.left, 'thing')} left, and midnight is coming.`];
   if (friend) return ['watch', `${friend.name} is already done. ${plural(me.left, 'thing')} left for you.`];
-  return ['happy', me.left < group.tasks.length ? `Look at you go! ${plural(me.left, 'thing')} left.` : `Day ${me.day}! Leg warmers on, let’s go!`];
+  return ['happy', me.left < group.tasks.length ? `Look at you go! ${plural(me.left, 'thing')} left.` : `Day ${me.day}! Leg warmers on, let’s hop to it!`];
 }
 export const state = (group, m) => (m.finished ? 'Finished!' : !m.begun ? 'Starts soon' : m.done ? 'Done today' : m.left === group.tasks.length ? 'Not started today' : `${m.left} left today`);
 export const NUDGES = [['wave', 'Friendly', 'is waving at you'], ['watch', 'Impatient', 'is tapping their foot'], ['drama', 'Dramatic', 'has started pacing']];
