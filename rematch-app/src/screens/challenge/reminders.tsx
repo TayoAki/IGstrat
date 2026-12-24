@@ -51,7 +51,7 @@ export function ReminderSettings({ code }: { code: string }) {
       <Words as="title" accessibilityRole="header">Remind me around</Words>
       <Chips label="Remind me around" options={times} value={my.remind} disabled={busy} onPick={(remind) => run(() => act(code, 'remind', { remind, friends: my.friends }))()} />
       <Words as="small">Only when you’re not done, with one more at 9:30 PM. After three days without opening the app, they stop.</Words>
-      <Check title="Friends can nudge me" note="Nudges reach you through the website for now." on={my.friends} disabled={busy} onChange={(friends) => run(() => act(code, 'remind', { remind: my.remind, friends }))()} />
+      <Check title="Friends can nudge me" note="They pop up on this phone, three a day at most." on={my.friends} disabled={busy} onChange={(friends) => run(() => act(code, 'remind', { remind: my.remind, friends }))()} />
       <Problem words={problem} />
       <Button title="Turn off on this phone" look="secondary" onPress={() => { setOn(false); router.back(); }} />
     </Form>

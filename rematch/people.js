@@ -94,6 +94,8 @@ export function makePeople({ db, q, limit, now, mail, push, brief }) {
     const { bests, totals, badges, awards } = record(p);
     return { ...card(p), bests: bests.map(({ label, ms, type }) => ({ label, ms, type })), totals, badges, awards: awards.map(({ title, emblem }) => ({ title, emblem })) };
   }
+  // The app's push addresses for whoever is behind this row.
+  const phones = (kind, ref) => q('SELECT t.token FROM links l JOIN sessions s ON s.person_id = l.person_id JOIN phones t ON t.session = s.hash WHERE l.kind = ? AND l.ref = ? ORDER BY t.at DESC LIMIT 5').all(kind, ref).map((r) => r.token);
   const own = (p) => ({ ...card(p), email: p.email, phone: p.phone, news: !!p.news, mail: mail.on, confirmed: !!p.confirmed, alerts: !!p.alerts, ...record(p), passkeys: q('SELECT COUNT(*) n FROM passkeys WHERE person_id = ?').get(p.id).n, phones: q('SELECT COUNT(*) n FROM sessions WHERE person_id = ?').get(p.id).n,
     streaks: q("SELECT s.code, s.name FROM links l JOIN streakers m ON m.id = l.ref JOIN streaks s ON s.id = m.streak_id WHERE l.kind = 'streak' AND l.person_id = ?").all(p.id) });
 
@@ -228,6 +230,16 @@ export function makePeople({ db, q, limit, now, mail, push, brief }) {
       if (!verify('sha256', signed, createPublicKey({ key: Buffer.from(k.spki), format: 'der', type: 'spki' }), bytes(b.signature))) throw new Problem(403, 'That sign-in didn’t work. Try again.');
       return { me: session(k.person_id) };
     },
+    // Where to send this phone's messages, or null once its notifications are off.
+    phone(b, req) {
+      limit(req, 'phone', 60, 3_600_000);
+      need(req);
+      const session = hash(String(req.headers['x-person']).split('.')[1]);
+      if (b.token !== null && !/^Expo(nent)?PushToken\[[\w:-]{10,200}\]$/.test(b.token)) throw new Problem(400, 'This phone did not give us an address for messages.');
+      q('DELETE FROM phones WHERE session = ? OR token = ?').run(session, b.token);
+      if (b.token) q('INSERT INTO phones (token, session, at) VALUES (?,?,?)').run(b.token, session, now());
+      return {};
+    },
     // Shows a message on this phone right away, so people can see that it works.
     async test(b, req) {
       limit(req, 'test', 10, 3_600_000);
@@ -288,5 +300,5 @@ export function makePeople({ db, q, limit, now, mail, push, brief }) {
   // News goes to people who said yes and proved the address is theirs, once each.
   const readers = () => q('SELECT * FROM people p WHERE news = 1 AND confirmed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM people o WHERE o.email = p.email AND (o.news = 0 OR (o.confirmed IS NOT NULL AND o.id > p.id)))').all();
   const stats = () => ({ emailsConfirmed: q('SELECT COUNT(*) n FROM people WHERE confirmed IS NOT NULL').get().n, profiles: q('SELECT COUNT(*) n FROM people').get().n, emailsAgreed: q('SELECT COUNT(*) n FROM people WHERE news = 1').get().n });
-  return { actions, view, photo, faces, guard, link, hosts, follow, personOf, need, emailable, alert, stop, readers, stats };
+  return { actions, view, photo, faces, guard, link, hosts, follow, personOf, need, emailable, alert, phones, stop, readers, stats };
 }

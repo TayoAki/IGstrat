@@ -57,5 +57,40 @@ export function makePush({ db, q, now, contact, fetch }) {
     } catch (e) { console.error('Push failed:', e.message); }
     return 'failed';
   }
-  return { publicKey: pub, send };
+
+  // ---------- The phone app, through Expo, which passes messages on to Apple and Google ----------
+  db.exec(`
+    -- One phone per sign-in, so signing out or deleting an account forgets the phone too.
+    CREATE TABLE IF NOT EXISTS phones (token TEXT PRIMARY KEY, session TEXT UNIQUE NOT NULL REFERENCES sessions(hash) ON DELETE CASCADE, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS tickets (id TEXT PRIMARY KEY, token TEXT NOT NULL, at INTEGER NOT NULL);
+  `);
+  const expo = async (path, body) => {
+    const res = await fetch(`https://exp.host/--/api/v2/push/${path}`, { method: 'POST', body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(10_000), headers: { 'content-type': 'application/json', accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Expo said ${res.status}`);
+    return (await res.json()).data;
+  };
+  const refused = (token, r) => {
+    if (r.details?.error === 'DeviceNotRegistered') q('DELETE FROM phones WHERE token = ?').run(token); // the app is gone, or its notifications are off
+    else console.error('App push refused:', r.details?.error || r.message);
+  };
+  async function toApps(tokens, { title, body, code }) {
+    try {
+      const answers = await expo('send', tokens.map((to) => ({ to, title, body, data: { code }, sound: 'default', priority: 'high', ttl: 7200, channelId: 'challenges' })));
+      answers.forEach((r, i) => (r.status === 'ok' ? q('INSERT OR IGNORE INTO tickets (id, token, at) VALUES (?,?,?)').run(r.id, tokens[i], now()) : refused(tokens[i], r)));
+    } catch (e) { console.error('App push failed:', e.message); }
+  }
+  // Apple and Google's own answers come later. Expo asks us to look after 15 minutes, and keeps them for a day.
+  let looking = null;
+  async function look() {
+    q('DELETE FROM tickets WHERE at < ?').run(now() - 86_400_000);
+    const rows = q('SELECT * FROM tickets WHERE at <= ? ORDER BY at LIMIT 300').all(now() - 900_000);
+    if (!rows.length) return;
+    const answers = await expo('getReceipts', { ids: rows.map((r) => r.id) });
+    for (const { id, token } of rows) {
+      if (answers[id]?.status === 'error') refused(token, answers[id]);
+      if (answers[id]) q('DELETE FROM tickets WHERE id = ?').run(id); // otherwise it's asked for again next time
+    }
+  }
+  const sweep = () => { looking ??= look().catch((e) => console.error('App push receipts:', e.message)).finally(() => { looking = null; }); };
+  return { publicKey: pub, send, toApps, sweep, settled: () => looking };
 }

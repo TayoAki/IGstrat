@@ -1,4 +1,4 @@
-/** Reminders set on the phone itself, so they need no server and work without signal. */
+/** Reminders are set on the phone itself, so they need no server and work without signal. Friends' nudges come from the server. */
 import { useQuery } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
@@ -10,6 +10,7 @@ import type { Home } from '@/api/types';
 
 import { plan } from './plan';
 import { isOn, useChosen } from './chosen';
+import { forget, register } from './nudges';
 
 export { useReminding } from './chosen';
 export { nice } from './nice';
@@ -23,7 +24,10 @@ export async function allow() {
   // Android only asks once there's a channel to ask about.
   if (process.env.EXPO_OS === 'android') await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Challenge reminders', importance: AndroidImportance.HIGH });
   const now = await Notifications.getPermissionsAsync();
-  return now.granted || (await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true } })).granted;
+  const granted = now.granted || (await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true } })).granted;
+  // Reminders work without it, so a phone that can't get nudges isn't a problem worth showing.
+  if (granted) register(true).catch(console.warn);
+  return granted;
 }
 
 let line: Promise<unknown> = Promise.resolve();
@@ -46,6 +50,11 @@ export function useReminders(signedIn: boolean) {
     if (!signedIn) set(null);
     else if (data) set(data);
   }, [signedIn, data, chosen]);
+
+  useEffect(() => {
+    if (signedIn) Notifications.getPermissionsAsync().then(({ granted }) => register(granted)).catch(console.warn);
+    else forget().catch(console.warn);
+  }, [signedIn]);
 
   const tapped = Notifications.useLastNotificationResponse();
   useEffect(() => {

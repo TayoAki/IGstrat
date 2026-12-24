@@ -44,3 +44,7 @@ example
 
 # copied from maplibre-gl by metro.config.js
 /public/maplibre
+
+# Firebase's private key. Upload it to Expo, never commit it.
+*firebase-adminsdk*.json
+*service-account*.json

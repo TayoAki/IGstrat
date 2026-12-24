@@ -2,6 +2,7 @@
   "expo": {
     "name": "Rematch",
     "slug": "rematch",
+    "owner": "tayom",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -56,9 +57,10 @@
       "@maplibre/maplibre-react-native",
       ["expo-secure-store", { "faceIDPermission": false }],
       "expo-image",
-      ["expo-notifications", { "icon": "./assets/images/notification.png", "color": "#ffd21f", "enableRemoteNotifications": false }],
+      ["expo-notifications", { "icon": "./assets/images/notification.png", "color": "#ffd21f", "defaultChannel": "challenges" }],
       "@react-native-community/datetimepicker"
     ],
+    "extra": { "eas": { "projectId": "713d99da-16cd-4629-8810-764a16878292" } },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

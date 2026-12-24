@@ -75,7 +75,7 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
     return m;
   };
   const people = (g) => q('SELECT * FROM streakers WHERE streak_id = ? ORDER BY id').all(g.id);
-  const phoned = (m) => !!q('SELECT 1 FROM subs WHERE member_id = ?').get(m.id), reachable = (m) => phoned(m) || (!!m.byemail && who.emailable('streak', m.id));
+  const phoned = (m) => !!q('SELECT 1 FROM subs WHERE member_id = ?').get(m.id), reachable = (m) => phoned(m) || who.phones('streak', m.id).length > 0 || (!!m.byemail && who.emailable('streak', m.id));
 
   function where(g, m) {
     const { today, mins } = local(m.tz, now()), count = new Map(q('SELECT day, COUNT(*) n FROM ticks WHERE member_id = ? GROUP BY day').all(m.id).map((r) => [r.day, r.n]));
@@ -112,7 +112,13 @@ export function makeStreaks({ db, q, limit, now, who, push }) {
   // ---------- Reminders ----------
   const pending = new Set();
   function tell(g, m, [title, body], tag) {
-    if (m.byemail && !phoned(m)) return void who.alert('streak', m.id, { title, body, url: `/s/${g.code}`, open: 'Open my list' });
+    // The app sets its own reminders, so it only needs what comes from other people.
+    const apps = tag === 'nudge' ? who.phones('streak', m.id) : [];
+    if (apps.length) {
+      const job = push.toApps(apps, { title, body, code: g.code }).finally(() => pending.delete(job));
+      pending.add(job);
+    }
+    if (m.byemail && !phoned(m)) return void (apps.length || who.alert('streak', m.id, { title, body, url: `/s/${g.code}`, open: 'Open my list' }));
     for (const sub of q('SELECT * FROM subs WHERE member_id = ?').all(m.id)) {
       const job = push.send(sub, { title, body, tag: `${g.code}:${tag}`, url: `/s/${g.code}` }).then((r) => {
         if (r === 'gone') q('DELETE FROM subs WHERE member_id = ? AND endpoint = ?').run(m.id, sub.endpoint);

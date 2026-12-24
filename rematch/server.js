@@ -64,7 +64,7 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   const mail = makeMail({ db, q, now, site: contact, fetch, ...post });
   // Profiles need every table to exist first, so the others reach them through this.
   let people;
-  const who = { ...Object.fromEntries(['guard', 'faces', 'need', 'link', 'hosts', 'follow', 'emailable', 'alert'].map((f) => [f, (...a) => people[f](...a)])), unlink: (kind, ref) => q('DELETE FROM links WHERE kind = ? AND ref = ?').run(kind, ref) };
+  const who = { ...Object.fromEntries(['guard', 'faces', 'need', 'link', 'hosts', 'follow', 'emailable', 'alert', 'phones'].map((f) => [f, (...a) => people[f](...a)])), unlink: (kind, ref) => q('DELETE FROM links WHERE kind = ? AND ref = ?').run(kind, ref) };
   const boards = makeBoards({ db, q, limit, now, who });
   const push = makePush({ db, q, now, contact, fetch });
   const streaks = makeStreaks({ db, q, limit, now, who, push });
@@ -478,9 +478,9 @@ export function createApp({ file = ':memory:', adminKey = '', trustProxy = false
   }
   const server = httpServer(handle);
   server.on('close', () => db.close());
-  server.sweep = () => { streaks.sweep(); events.sweep(); clubs.sweep(); mail.kick(); };
+  server.sweep = () => { streaks.sweep(); events.sweep(); clubs.sweep(); push.sweep(); mail.kick(); };
   server.mail = mail;
-  server.settled = async () => { await streaks.settled(); await events.settled(); await mail.settled(); };
+  server.settled = async () => { await streaks.settled(); await events.settled(); await mail.settled(); await push.settled(); };
   return server;
 }
 

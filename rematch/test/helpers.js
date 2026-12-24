@@ -16,7 +16,7 @@ export function phone(name) {
 }
 
 export async function setup(t, start = Date.UTC(2027, 0, 9, 9), more = {}) {
-  const time = { now: start }, inbox = [], letters = [], post = { status: 200 }, phones = {}, gone = new Set();
+  const time = { now: start }, inbox = [], apps = [], receipts = {}, letters = [], post = { status: 200 }, phones = {}, gone = new Set();
   const server = createApp({
     now: () => time.now, adminKey: 'k', contact: 'https://example.com', ...more,
     fetch: async (url, o) => {
@@ -25,6 +25,11 @@ export async function setup(t, start = Date.UTC(2027, 0, 9, 9), more = {}) {
         const form = Object.fromEntries(new URLSearchParams(o.body.toString()));
         if (post.status === 200) letters.push({ ...form, url, sentWith: o.headers });
         return new Response('{}', { status: post.status });
+      }
+      if (url.startsWith('https://exp.host/')) {
+        const b = JSON.parse(o.body);
+        if (url.endsWith('getReceipts')) return Response.json({ data: Object.fromEntries(b.ids.filter((id) => receipts[id]).map((id) => [id, receipts[id]])) });
+        return Response.json({ data: b.map((m) => { if (gone.has(m.to)) return { status: 'error', message: 'x', details: { error: 'DeviceNotRegistered' } }; apps.push(m); return { status: 'ok', id: `t${apps.length}` }; }) });
       }
       const name = url.split('/').at(-1);
       if (gone.has(name)) return new Response(null, { status: 410 });
@@ -43,5 +48,5 @@ export async function setup(t, start = Date.UTC(2027, 0, 9, 9), more = {}) {
   };
   const at = async (ms) => { time.now = ms; server.sweep(); await server.settled(); return inbox.splice(0); };
   const add = (name) => { phones[name] = phone(name); return phones[name].sub; };
-  return { letters, post, time, call, inbox, at, add, gone, server };
+  return { apps, receipts, letters, post, time, call, inbox, at, add, gone, server };
 }

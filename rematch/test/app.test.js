@@ -45,3 +45,50 @@ test('home lists your challenges and where you are today', async (t) => {
   await call(`/streaks/${made.code}/delete`, {}, { ...ana, 'x-host-key': made.hostKey });
   assert.deepEqual((await call('/me/home', {}, bo)).streaks, []);
 });
+
+test('nudges reach the app until its owner signs out, switches off or deletes it', async (t) => {
+  const { call, apps, receipts, gone, time, at, inbox } = await setup(t), ana = await join(call, 'Ana'), bo = await join(call, 'Bo'), token = (n) => `ExponentPushToken[${n.padEnd(22, 'x')}]`;
+  const made = await call('/streaks', { name: 'Us', hostName: 'Ana', days: 75, start: '2027-01-09', tasks: ['Read', 'Walk'], rule: 'restart', tz: 'UTC' }, ana), p = `/streaks/${made.code}`;
+  const { made: b } = await call(`${p}/join`, { name: 'Bo', tz: 'UTC' }, bo), DAY = 86_400_000;
+  const nudge = async () => (await call(`${p}/nudge`, { ...made.member, to: b.id, line: 'wave' }, ana));
+  const reach = async () => (await call(p, null, ana)).members.find((m) => m.name === 'Bo').reachable;
+  assert.equal((await call('/me/phone', { token: 'https://evil.example' }, bo)).status, 400);
+  assert.equal((await call('/me/phone', { token: token('a') }, { 'x-person': '' })).status, 401);
+  assert.equal(await reach(), false);
+  assert.equal((await nudge()).made.sent, false);
+  await call('/me/phone', { token: token('a') }, bo); await call('/me/phone', { token: token('b') }, bo);
+  assert.equal(await reach(), true);
+  assert.equal((await nudge()).made.sent, true);
+  assert.deepEqual(apps.map((m) => [m.to, m.data.code, m.channelId]), [[token('b'), made.code, 'challenges']], 'one address per sign-in');
+  assert.match(apps[0].title + apps[0].body, /Ana/);
+  assert.equal((await nudge()).status, 409);
+
+  // Reminders are the phone's own job.
+  apps.length = 0;
+  assert.deepEqual(await at(Date.UTC(2027, 0, 9, 18)), []);
+  assert.equal(apps.length, 0);
+
+  // Google says later that the app is gone.
+  receipts.t1 = { status: 'error', message: 'x', details: { error: 'DeviceNotRegistered' } };
+  await at(time.now + 60_000);
+  assert.equal(await reach(), false);
+
+  // The next day: gone right away.
+  time.now += DAY - 8 * 3_600_000;
+  await call('/me/phone', { token: token('c') }, bo); gone.add(token('c'));
+  await nudge();
+  assert.equal(await reach(), false);
+
+  // Someone else signs in on the same phone, so it's no longer Bo's.
+  await call('/me/phone', { token: token('d') }, bo);
+  await call('/me/phone', { token: token('d') }, ana);
+  assert.equal(await reach(), false);
+  await call('/me/phone', { token: token('e') }, bo);
+  await call('/me/phone', { token: null }, bo);
+  assert.equal(await reach(), false);
+  await call('/me/phone', { token: token('e') }, bo);
+  assert.equal(await reach(), true);
+  await call('/me/signout', {}, bo);
+  assert.equal(await reach(), false);
+  assert.equal(inbox.length, 0);
+});

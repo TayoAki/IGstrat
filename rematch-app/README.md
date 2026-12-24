@@ -45,6 +45,7 @@ npm test && npm run typecheck && npm run lint && npx expo-doctor
 - **Finishing by itself:** with GPS and a known distance, the clock can stop when you reach it, even with the phone locked. It's on for races with no place, and off when there's a finish line.
 - **Signing in:** there's no password. Use a code from a phone or browser that's signed in, or one by email once the site can send email.
 - **Reminders:** the phone sets its own, so they need no server or signal. They stop once today is done, and after three days without opening the app. `src/reminders/plan.ts` decides which ones.
-- **Not here yet:** messages from other people, such as nudges and race updates, links that open the app, clubs, and running a field day. The website has those.
+- **Nudges:** the server sends them through Expo, which passes them to Apple and Google. Android needs `google-services.json` from Firebase in this folder, and Firebase's private key uploaded to the `rematch` project on expo.dev. iPhone needs a push key set up there with the first iPhone build. Without those, the app still works and nudging opens a message to send instead.
+- **Not here yet:** race and club updates in the app, links that open the app, clubs, and running a field day. The website has those.
 - **Map:** [OpenFreeMap](https://openfreemap.org), free with no key. Set `EXPO_PUBLIC_MAP_STYLE` to use another. The credit on the map has to stay.
 - **Distance target:** within 2% on a measured 5K. Simulated runs pass. Real ones haven't been tried.
