@@ -9,7 +9,10 @@ appId: com.rematch.run
 # The label and its box share the same words, so index 1 is the box.
 - tapOn: { text: 'Your name', index: 1 }
 - inputText: 'Sim'
+# The page slides up for the keyboard. Wait, or the tap lands where the box used to be.
+- waitForAnimationToEnd
 - tapOn: { text: 'Email', index: 1 }
+- waitForAnimationToEnd
 - inputText: ${MAIL}
 - pressKey: Enter
 - hideKeyboard:
@@ -51,5 +54,5 @@ appId: com.rematch.run
 - tapOn: 'Delete my account'
 - waitForAnimationToEnd
 - takeScreenshot: 11-delete
-- tapOn: 'Delete my account'
+- tapOn: { text: 'Delete my account', below: 'This removes your name.*' }
 - extendedWaitUntil: { visible: 'Race your friends.', timeout: 30000 }
