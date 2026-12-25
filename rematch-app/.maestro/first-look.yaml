@@ -3,7 +3,7 @@ appId: com.rematch.run
 ---
 - launchApp:
     clearState: true
-    permissions: { notifications: allow, location: allow }
+    permissions: { notifications: allow, location: inuse }
 - extendedWaitUntil: { visible: 'Race your friends.', timeout: 60000 }
 - takeScreenshot: 1-welcome
 - tapOn: 'Your name'
