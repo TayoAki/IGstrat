@@ -49,3 +49,8 @@ npm test && npm run typecheck && npm run lint && npx expo-doctor
 - **Not here yet:** race and club updates in the app, links that open the app, clubs, and running a field day. The website has those.
 - **Map:** [OpenFreeMap](https://openfreemap.org), free with no key. Set `EXPO_PUBLIC_MAP_STYLE` to use another. The credit on the map has to stay.
 - **Distance target:** within 2% on a measured 5K. Simulated runs pass. Real ones haven't been tried.
+
+## iPhone
+
+- **Simulated iPhone:** `eas build -p ios -e simulator`, then put its download link in `.github/workflows/iphone-look.yml` and push. GitHub walks through `.maestro/first-look.yaml` and keeps the screenshots.
+- **Real iPhone (TestFlight):** `eas build -p ios -e production --auto-submit`. The first time, it asks for an Apple sign-in.
