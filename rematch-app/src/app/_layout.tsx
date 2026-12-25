@@ -4,11 +4,12 @@ import { DarkTheme, type NativeStackNavigationOptions, router, Stack, ThemeProvi
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Pressable } from 'react-native';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { queries } from '@/api/queries';
 import { usePerson } from '@/api/session';
+import { Icon } from '@/components/icon';
 import { useReminders } from '@/reminders';
 import { colors } from '@/theme';
 import { ready } from '@/tracking/db';
@@ -24,6 +25,15 @@ const theme = {
   ...DarkTheme,
   colors: { ...DarkTheme.colors, background: colors.ground, card: colors.ground, text: colors.ink, border: colors.line, primary: colors.bib },
 };
+// An iPhone has no back arrow on a page that slides up, and swiping it down is easy to miss.
+const pops = {
+  presentation: 'modal',
+  headerLeft: process.env.EXPO_OS === 'ios' ? () => (
+    <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={() => router.back()} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+      <Icon name={{ ios: 'xmark', android: 'close', web: 'close' }} size={18} />
+    </Pressable>
+  ) : undefined,
+} satisfies NativeStackNavigationOptions;
 const sheet = { presentation: 'formSheet', sheetGrabberVisible: true, sheetAllowedDetents: [0.6, 1], contentStyle: { backgroundColor: colors.ground } } satisfies NativeStackNavigationOptions;
 
 export default function RootLayout() {
@@ -54,14 +64,14 @@ function App() {
             <Stack.Protected guard={signedIn}>
               <Stack.Screen name="recording" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
               <Stack.Screen name="run/[id]" options={{ title: '' }} />
-              <Stack.Screen name="plan" options={{ title: 'Plan a race', presentation: 'modal' }} />
-              <Stack.Screen name="challenge" options={{ title: 'Start a challenge', presentation: 'modal' }} />
+              <Stack.Screen name="plan" options={{ title: 'Plan a race', ...pops }} />
+              <Stack.Screen name="challenge" options={{ title: 'Start a challenge', ...pops }} />
               <Stack.Screen name="s/[code]/nudge" options={{ title: '', ...sheet }} />
               <Stack.Screen name="s/[code]/reminders" options={{ title: 'Reminders', ...sheet }} />
-              <Stack.Screen name="edit-me" options={{ title: 'Your details', presentation: 'modal' }} />
+              <Stack.Screen name="edit-me" options={{ title: 'Your details', ...pops }} />
               <Stack.Screen name="e/[code]/rsvp" options={{ title: 'Before you join', ...sheet }} />
               <Stack.Screen name="e/[code]/guests" options={{ title: 'Who’s coming', ...sheet }} />
-              <Stack.Screen name="e/[code]/waiver" options={{ title: 'Sign the waiver', presentation: 'modal' }} />
+              <Stack.Screen name="e/[code]/waiver" options={{ title: 'Sign the waiver', ...pops }} />
             </Stack.Protected>
             <Stack.Screen name="welcome" options={{ headerShown: false }} />
             <Stack.Screen name="sign-in" options={{ title: 'Sign in' }} />

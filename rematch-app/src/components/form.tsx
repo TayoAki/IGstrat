@@ -16,6 +16,8 @@ export function Form({ children, top }: { children: ReactNode; top?: ReactNode }
         bottomOffset={spacing.xl}
         contentInsetAdjustmentBehavior={top ? 'never' : 'automatic'}
         keyboardShouldPersistTaps="handled"
+        // The iPhone's number pad has no Done key, so scrolling puts it away.
+        keyboardDismissMode="on-drag"
         onScroll={top ? (e) => setUnder(e.nativeEvent.contentOffset.y > clock) : undefined}
         style={{ backgroundColor: colors.ground }}>
         {top}

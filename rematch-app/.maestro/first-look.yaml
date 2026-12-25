@@ -14,9 +14,9 @@ appId: com.rematch.run
 - waitForAnimationToEnd
 - inputText: ${MAIL}
 - pressKey: Enter
-- hideKeyboard:
-    optional: true
-- scrollUntilVisible: { element: 'Continue' }
+# Scrolling puts the number pad away. It has no Done key.
+- scroll
+- waitForAnimationToEnd
 - takeScreenshot: 2-signup
 - tapOn: 'Continue'
 - extendedWaitUntil: { visible: 'Start a challenge', timeout: 30000 }
@@ -24,6 +24,10 @@ appId: com.rematch.run
 - tapOn: 'Start a challenge'
 - extendedWaitUntil: { visible: 'Every day', timeout: 15000 }
 - takeScreenshot: 4-new-challenge
+- tapOn: 'Close'
+- extendedWaitUntil: { visible: 'No races yet', timeout: 15000 }
+- tapOn: 'Start a challenge'
+- extendedWaitUntil: { visible: 'Every day', timeout: 15000 }
 - scrollUntilVisible: { element: 'Start the challenge' }
 - tapOn: 'Start the challenge'
 - extendedWaitUntil: { visible: 'Today: 0 of 6', timeout: 30000 }
