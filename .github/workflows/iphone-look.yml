@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 env:
-  APP: https://expo.dev/artifacts/eas/QSx3GoVj8h_1DCO4KxoFsuKQEUR8__F-D3kfFl41uSw.tar.gz
+  APP: https://expo.dev/artifacts/eas/C5uvmwa4RfAjEtPAjalZCl2_PNh7YdLSh8kdt4vS8NI.tar.gz
   MAESTRO_CLI_NO_ANALYTICS: 1
 jobs:
   look:
