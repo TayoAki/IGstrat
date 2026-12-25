@@ -1,0 +1,10 @@
+# Expo's builders only need the app and the website files it shares.
+/*
+!/rematch
+!/rematch-app
+/rematch/*
+!/rematch/public
+node_modules
+/rematch-app/.expo
+*firebase-adminsdk*.json
+*service-account*.json
