@@ -13,6 +13,7 @@ appId: com.rematch.run
 - pressKey: Enter
 - waitForAnimationToEnd
 - inputText: ${MAIL}
+- assertVisible: ${MAIL}
 - pressKey: Enter
 # Scrolling puts the number pad away. It has no Done key.
 - scroll

@@ -1,0 +1,20 @@
+# Types the same email eight times over, to catch a keyboard that closes or drops letters.
+appId: com.rematch.run
+---
+- evalScript: ${output.lost = 0; output.turn = 0}
+- repeat:
+    times: 8
+    commands:
+      - evalScript: ${output.turn = output.turn + 1}
+      - launchApp: { clearState: true }
+      - extendedWaitUntil: { visible: 'Race your friends.', timeout: 60000 }
+      - tapOn: { text: 'Your name', index: 1 }
+      - inputText: 'Sim'
+      - pressKey: Enter
+      - inputText: 'maya.long.address@example.com'
+      - takeScreenshot: ${output.turn + '-typed'}
+      - runFlow:
+          when: { notVisible: 'maya.long.address@example.com' }
+          commands:
+            - evalScript: ${output.lost = output.lost + 1}
+- assertTrue: ${output.lost == 0}
