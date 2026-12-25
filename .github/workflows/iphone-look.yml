@@ -27,6 +27,8 @@ jobs:
           xcrun simctl install "$ID" "$(find app -name '*.app' -maxdepth 3 | head -1)"
           xcrun simctl location "$ID" start --speed=4 --interval=1 30.2500,-97.7500 30.2900,-97.7500 30.2900,-97.7000 30.2500,-97.7000
           curl -fsSL https://get.maestro.mobile.dev | bash
+          # A fresh simulator's certificate checker can hang while it updates itself, and then no secure site loads. Restart it.
+          sleep 20; pgrep -fl 'CoreSimulator.*/trustd' || true; pkill -9 -f 'CoreSimulator.*/trustd' || true
       - name: Walk through it
         run: mkdir shots && cd shots && MAESTRO_DRIVER_STARTUP_TIMEOUT=180000 ~/.maestro/bin/maestro test -e MAIL=sim$(date +%s)@example.com --debug-output debug ../rematch-app/.maestro/${{ matrix.flow }}.yaml
       - name: Look at what's on screen

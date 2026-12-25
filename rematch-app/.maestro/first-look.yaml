@@ -22,11 +22,13 @@ appId: com.rematch.run
 - tapOn: 'Continue'
 - extendedWaitUntil: { visible: 'Start a challenge|No connection.*', timeout: 30000 }
 # The test phone's own connection stalls now and then. Try again, as a person would.
-- runFlow:
-    when: { visible: 'No connection.*' }
+- repeat:
+    times: 3
+    while: { visible: 'No connection.*' }
     commands:
-      - takeScreenshot: 21-no-connection
       - tapOn: 'Continue'
+      - extendedWaitUntil: { notVisible: 'No connection.*', timeout: 5000 }
+      - extendedWaitUntil: { visible: 'Start a challenge|No connection.*', timeout: 30000 }
 - extendedWaitUntil: { visible: 'Start a challenge', timeout: 30000 }
 - takeScreenshot: 3-home
 - tapOn: 'Start a challenge'
