@@ -6,10 +6,11 @@ appId: com.rematch.run
     permissions: { notifications: allow, location: inuse }
 - extendedWaitUntil: { visible: 'Race your friends.', timeout: 60000 }
 - takeScreenshot: 1-welcome
-- tapOn: 'Your name'
+# The label and its box share the same words, so index 1 is the box.
+- tapOn: { text: 'Your name', index: 1 }
 - inputText: 'Sim'
-- tapOn: 'Email'
-- inputText: 'sim${Date.now()}@example.com'
+- tapOn: { text: 'Email', index: 1 }
+- inputText: ${MAIL}
 - pressKey: Enter
 - hideKeyboard:
     optional: true
