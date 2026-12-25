@@ -1,5 +1,5 @@
 # Opens the app on a simulated iPhone, walks through rematch-app/.maestro/first-look.yaml and keeps the screenshots.
-# To look at a newer build: eas build -p ios -e simulator, then put the last part of its download link here.
+# To look at a newer build: eas build -p ios -e simulator, then put its download link here.
 name: iPhone first look
 on:
   push:
@@ -7,26 +7,25 @@ on:
 permissions:
   contents: read
 env:
+  APP: https://expo.dev/artifacts/eas/y4e1GYYdmxbDk0GsaTji5Cxq_Nh8ecMVDCLIQxlGxtA.tar.gz
   MAESTRO_CLI_NO_ANALYTICS: 1
 jobs:
   look:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { flow: first-look, app: 9YvG_jnnJ8D7XcxRmmrC_UEna1WmYh81EeCq1LrI8hA }
-          - { flow: typing, app: 9YvG_jnnJ8D7XcxRmmrC_UEna1WmYh81EeCq1LrI8hA }
-          - { flow: typing, app: C5uvmwa4RfAjEtPAjalZCl2_PNh7YdLSh8kdt4vS8NI }
+        flow: [first-look, typing]
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Start an iPhone and install the app
         run: |
-          curl -fsSL "https://expo.dev/artifacts/eas/${{ matrix.app }}.tar.gz" -o app.tar.gz && mkdir app && tar -xzf app.tar.gz -C app
+          curl -fsSL "$APP" -o app.tar.gz && mkdir app && tar -xzf app.tar.gz -C app
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$ID" && xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" "$(find app -name '*.app' -maxdepth 3 | head -1)"
+          xcrun simctl location "$ID" start --speed=4 --interval=1 30.2500,-97.7500 30.2900,-97.7500 30.2900,-97.7000 30.2500,-97.7000
           curl -fsSL https://get.maestro.mobile.dev | bash
       - name: Walk through it
         run: mkdir shots && cd shots && MAESTRO_DRIVER_STARTUP_TIMEOUT=180000 ~/.maestro/bin/maestro test -e MAIL=sim$(date +%s)@example.com --debug-output debug ../rematch-app/.maestro/${{ matrix.flow }}.yaml
@@ -35,4 +34,4 @@ jobs:
         run: xcrun simctl io booted screenshot shots/last.png; xcrun simctl spawn booted log show --last 10m --predicate 'process == "Rematch" AND messageType == error' > shots/errors.log || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: '${{ matrix.flow }}-${{ matrix.app }}', path: shots, include-hidden-files: true }
+        with: { name: '${{ matrix.flow }}', path: shots, include-hidden-files: true }

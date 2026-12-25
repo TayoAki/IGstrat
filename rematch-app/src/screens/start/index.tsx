@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-screens/experimental';
 
 import { Button } from '@/components/button';
 import { RunMap } from '@/components/run-map';
@@ -14,6 +15,7 @@ import { runPath, start, useLive } from '@/tracking/recorder';
 import { GpsBadge } from '@/components/gps-badge';
 import { useReady } from '@/hooks/use-ready';
 
+const IPHONE = process.env.EXPO_OS === 'ios';
 const PLAY = { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' } as const;
 
 /** What to say when we can't see where you are, and the one button that fixes it. */
@@ -57,21 +59,24 @@ export function Start() {
           <GpsBadge fix={fix} />
         </View>
       )}
-      {access && (
-        <View style={styles.panel} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
-          {running ? (
-            <Button title={run.race ? 'Back to your race' : 'Back to your run'} onPress={() => router.push(runPath(run))} />
-          ) : problem ? (
-            <>
-              <Words as="title" accessibilityRole="header">{problem.title}</Words>
-              <Words style={{ color: colors.soft }}>{problem.body}</Words>
-              <Button title={problem.button} onPress={settings ? () => Linking.openSettings() : turnOn} />
-            </>
-          ) : (
-            <Button title="Start run" icon={PLAY} disabled={busy} onPress={go} />
-          )}
-        </View>
-      )}
+      {/* An iPhone draws this page behind the tab bar, so the button has to be lifted above it. Android stops the page there already. */}
+      <SafeAreaView edges={{ bottom: IPHONE }} pointerEvents="box-none" style={styles.foot}>
+        {access && (
+          <View style={styles.panel} onLayout={(e) => setHeight(e.nativeEvent.layout.height)}>
+            {running ? (
+              <Button title={run.race ? 'Back to your race' : 'Back to your run'} onPress={() => router.push(runPath(run))} />
+            ) : problem ? (
+              <>
+                <Words as="title" accessibilityRole="header">{problem.title}</Words>
+                <Words style={{ color: colors.soft }}>{problem.body}</Words>
+                <Button title={problem.button} onPress={settings ? () => Linking.openSettings() : turnOn} />
+              </>
+            ) : (
+              <Button title="Start run" icon={PLAY} disabled={busy} onPress={go} />
+            )}
+          </View>
+        )}
+      </SafeAreaView>
     </View>
   );
 }
@@ -79,11 +84,8 @@ export function Start() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.ground },
   top: { position: 'absolute', alignSelf: 'center' },
+  foot: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   panel: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     gap: spacing.md,
     padding: spacing.md,
     paddingTop: spacing.lg,
@@ -91,5 +93,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderCurve: 'continuous',
+    // A card of its own on iPhone, where the map carries on underneath.
+    ...(IPHONE && { margin: spacing.md, padding: spacing.md, paddingTop: spacing.md, borderRadius: radius.lg }),
   },
 });

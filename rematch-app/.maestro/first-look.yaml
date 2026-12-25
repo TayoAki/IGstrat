@@ -45,9 +45,22 @@ appId: com.rematch.run
 - tapOn: 'Delete this challenge'
 - tapOn: 'Delete'
 - extendedWaitUntil: { visible: 'No races yet', timeout: 30000 }
+# The simulated phone is moving along a road the whole time.
 - tapOn: 'Run'
+- extendedWaitUntil: { visible: 'GPS ready|Start run', timeout: 30000 }
 - waitForAnimationToEnd
 - takeScreenshot: 8-run
+- tapOn: 'Start run'
+- extendedWaitUntil: { visible: 'Distance: 0.1.*', timeout: 120000 }
+- takeScreenshot: 81-running
+- tapOn: 'Pause'
+- longPressOn: 'Hold to finish'
+- extendedWaitUntil: { visible: 'Delete run', timeout: 20000 }
+- waitForAnimationToEnd
+- takeScreenshot: 82-finished
+- tapOn: 'Delete run'
+- tapOn: 'Delete'
+- extendedWaitUntil: { visible: 'Start run', timeout: 20000 }
 - tapOn: 'My runs'
 - waitForAnimationToEnd
 - takeScreenshot: 9-my-runs
@@ -59,5 +72,6 @@ appId: com.rematch.run
 - tapOn: 'Delete my account'
 - waitForAnimationToEnd
 - takeScreenshot: 11-delete
-- tapOn: { text: 'Delete my account', below: 'This removes your name.*' }
+# By place, because the row behind the question has the same words.
+- tapOn: { point: '50%,56%' }
 - extendedWaitUntil: { visible: 'Race your friends.', timeout: 30000 }
